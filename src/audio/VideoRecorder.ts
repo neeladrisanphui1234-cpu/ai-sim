@@ -257,6 +257,7 @@ export class CanvasVideoRecorder {
       const stamp = this.recordedAtIso.replace(/[:.]/g, '-').slice(0, 19);
       const videoFilename = `ai_sim_${this.metadata.recordTarget}_${stamp}.${this.ext}`;
 
+      const recStateBeforeStop = this.mediaRecorder.state;
       const finalizePromise = new Promise<void>((resolve) => {
         if (this.mediaRecorder.state === 'inactive') {
           resolve();
@@ -291,13 +292,13 @@ export class CanvasVideoRecorder {
       const outputMime = this.mediaRecorder.mimeType || this.mimeType || 'video/webm';
       const videoBlob = new Blob(this.chunks, { type: outputMime });
       console.info(
-        `[VideoRecorder] Finalized ${videoFilename}: chunks=${this.chunks.length}, bytes=${videoBlob.size}, mime=${outputMime}`,
+        `[VideoRecorder] Finalized ${videoFilename}: state=${recStateBeforeStop}->${this.mediaRecorder.state}, chunks=${this.chunks.length}, bytes=${videoBlob.size}, mime=${outputMime}`,
       );
       if (videoBlob.size > 0) {
         triggerBlobDownload(videoBlob, videoFilename);
       } else {
         console.warn(
-          `[VideoRecorder] Recorded blob size is 0 bytes (chunks=${this.chunks.length}); skipping empty download.`,
+          `[VideoRecorder] Recorded blob size is 0 bytes (state=${recStateBeforeStop}->${this.mediaRecorder.state}, chunks=${this.chunks.length}); skipping empty download.`,
         );
       }
 

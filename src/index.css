@@ -148,3 +148,27 @@
   animation: highlightSweep 380ms 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Subtle ghost year transition watermark (non-blocking, 60fps transform+opacity) */
+@keyframes ghostYearFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  20% {
+    opacity: 0.16;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 0.12;
+    transform: translate(-50%, -50%) scale(1.015);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.03);
+  }
+}
+
+.ghost-year-watermark {
+  animation: ghostYearFade 1400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

@@ -31,6 +31,8 @@ import {
   downloadCompactEventLog,
 } from './audio/VideoRecorder';
 import { TopBar } from './components/TopBar';
+import { ReasoningMemoOverlay } from './components/ReasoningMemoOverlay';
+import { VIGNETTE_REGISTRY } from './vignettes/types';
 import { RaceSparkline } from './components/RaceSparkline';
 import { BottomStatStrips } from './components/BottomStatStrips';
 import { ColdOpenOverlay } from './components/ColdOpenOverlay';
@@ -116,6 +118,10 @@ function AppInner() {
   const [isMuted, setIsMuted] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [cleanRecordMode, setCleanRecordMode] = useState(false);
+  const [showMemo, setShowMemo] = useState(false);
+  const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
+    null,
+  );
   const [officeTypedChars, setOfficeTypedChars] = useState(0);
   const [fateVerdicts, setFateVerdicts] = useState<Record<number, EraFateVerdict>>({});
   const [rollTriggerKey, setRollTriggerKey] = useState(0);
@@ -294,7 +300,14 @@ function AppInner() {
     );
 
     if (!isTurnZero && prevEraRef.current !== eraIndex) {
+      const fromLabel =
+        episode.eras[prevEraRef.current]?.split('–')[0] ?? region.startingBaseline.label;
+      const toLabel =
+        episode.eras[eraIndex]?.split('–')[1] ?? episode.eras[eraIndex] ?? '';
       prevEraRef.current = eraIndex;
+      if (fromLabel && toLabel) {
+        setGhostTransition({ key: Date.now(), text: `${fromLabel} → ${toLabel}` });
+      }
       soundRef.current?.playEraFlip();
 
       const hasCrisis = episode.models.some(
@@ -650,6 +663,13 @@ function AppInner() {
 
         setEraIndex(safeEra);
         setScriptCaption(shot.caption ?? null);
+
+        if (shot.vignette && VIGNETTE_REGISTRY[shot.vignette]) {
+          // Future-ready stub: keep active scene cleanly; reasoning_desk optionally toggles memo
+          if (shot.vignette === 'reasoning_desk') {
+            setShowMemo(true);
+          }
+        }
 
         if (isValidModelFocus(shot.focus)) {
           setFocus(shot.focus);
@@ -1348,6 +1368,9 @@ function AppInner() {
       } else if (key === 'h') {
         e.preventDefault();
         setCleanRecordMode((prev) => !prev);
+      } else if (key === 'i' && overlay === 'none') {
+        e.preventDefault();
+        setShowMemo((prev) => !prev);
       } else if (key === 'v' && overlay === 'none') {
         e.preventDefault();
         clearCornerDiceChoreography();
@@ -1905,6 +1928,27 @@ function AppInner() {
               );
             })}
           </div>
+        )}
+
+        {/* Subtle Razor-Thin Ghost Year Watermark on Era Transitions */}
+        {ghostTransition && overlay === 'none' && (
+          <div
+            key={ghostTransition.key}
+            aria-hidden="true"
+            className="ghost-year-watermark pointer-events-none fixed left-1/2 top-1/2 z-[15] select-none font-mono font-extralight tracking-[0.26em] text-5xl md:text-7xl lg:text-8xl text-slate-100 whitespace-nowrap"
+          >
+            {ghostTransition.text}
+          </div>
+        )}
+
+        {/* Highlighted Reasoning Memo Overlay (warm paper card + animated yellow sweep) */}
+        {showMemo && overlay === 'none' && (focusedModel || streetModel) && (
+          <ReasoningMemoOverlay
+            model={focusedModel || streetModel!}
+            eraLabel={currentEraLabel}
+            eraIndex={eraIndex}
+            onClose={() => setShowMemo(false)}
+          />
         )}
 
         {/* 16:9 Documentary Chart Overlay Card (Budget / Compare / Race) */}

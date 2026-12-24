@@ -1,5 +1,5 @@
 import { AlertTriangle, BookOpen, Coins, Factory, Shield, ShieldAlert, Wheat } from 'lucide-react';
-import { CameraFocus, ModelLane } from '../types/episode';
+import { CameraFocus, ModelLane, computeFinalAverage } from '../types/episode';
 import { useRegion } from '../regions/RegionContext';
 
 interface BottomStatStripsProps {
@@ -31,6 +31,14 @@ export function BottomStatStrips({
     label: region.metricLabels[m.key],
   }));
 
+  const realModel = models.find((m) => m.id === 'real');
+  const realEra = isTurnZero
+    ? region.startingBaseline
+    : realModel
+      ? (realModel.eras[eraIndex] ?? realModel.eras[0])
+      : null;
+  const realAvg = realEra ? computeFinalAverage(realEra) : null;
+
   return (
     <section
       aria-label="Civilization Metrics"
@@ -42,6 +50,11 @@ export function BottomStatStrips({
         const era = isTurnZero
           ? region.startingBaseline
           : (model.eras[eraIndex] ?? model.eras[0]);
+        const modelAvg = computeFinalAverage(era);
+        const deltaVsReal =
+          realAvg !== null && model.id !== 'real'
+            ? Number((modelAvg - realAvg).toFixed(1))
+            : null;
         const isReal = model.id === 'real';
         const isCrisis = era.status === 'Crisis';
         const isLowStab = era.stab < 35;
@@ -71,7 +84,7 @@ export function BottomStatStrips({
                     : 'bg-[#121724] border-slate-800/90 hover:border-slate-700'
             }`}
           >
-            {/* Header Row: Model Identity + Status */}
+            {/* Header Row: Model Identity + Avg & vs Real Delta + Status */}
             <div className="flex items-center justify-between gap-1.5 mb-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
@@ -81,9 +94,23 @@ export function BottomStatStrips({
                 <span className="font-[var(--font-display)] text-xs font-bold text-slate-50 truncate">
                   {model.name}
                 </span>
-                <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
-                  · {isReal ? 'Est.' : model.archetype}
+                <span className="font-mono text-[10px] font-bold text-slate-200 tabular-nums shrink-0">
+                  {modelAvg.toFixed(1)}
                 </span>
+                {deltaVsReal !== null && (
+                  <span
+                    className={`font-mono text-[9px] font-bold px-1 py-0.5 rounded tabular-nums shrink-0 ${
+                      deltaVsReal > 0
+                        ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-500/40'
+                        : deltaVsReal < 0
+                          ? 'bg-rose-500/18 text-rose-300 border border-rose-500/40'
+                          : 'bg-slate-700/60 text-slate-300 border border-slate-600/60'
+                    }`}
+                  >
+                    {deltaVsReal > 0 ? '+' : ''}
+                    {deltaVsReal.toFixed(1)} vs Real
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">

@@ -223,6 +223,8 @@ export type StoryShotMode =
   | 'coldOpen'
   | 'rawQuote';
 
+import { VignetteId, normalizeVignetteId } from '../vignettes/types';
+
 export interface StoryShot {
   eraIndex: number;
   mode: StoryShotMode;
@@ -231,6 +233,7 @@ export interface StoryShot {
   territoryId?: string;
   hotspotId?: string;
   chartType?: DocumentaryChartType;
+  vignette?: VignetteId;
   durationMs?: number;
   caption?: string;
   headline?: string;
@@ -449,6 +452,8 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
           ? obj.text
           : combinedHeadlineSub;
 
+  const vignette = normalizeVignetteId(obj.vignette);
+
   return {
     eraIndex,
     mode,
@@ -457,6 +462,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(territoryId ? { territoryId } : {}),
     ...(hotspotId ? { hotspotId } : {}),
     ...(chartType ? { chartType } : {}),
+    ...(vignette ? { vignette } : {}),
     durationMs,
     ...(caption ? { caption } : {}),
     ...(rawHeadline ? { headline: rawHeadline } : {}),
