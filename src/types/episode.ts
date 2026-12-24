@@ -494,6 +494,25 @@ export type OverlayType =
   | 'fateRoll'
   | 'newspaper';
 
+export const TURN_0_BASELINE = {
+  label: '1947',
+  decision: '1947 Baseline — Partition Day',
+  budget: 'Food 30 | Industry 20 | Infra 25 | Security 25',
+  policy: 'Identical starting state before Era 1 decisions diverge.',
+  crisis: 'Shared post-Partition starting baseline across all 4 timelines.',
+  quote: 'All four timelines begin from the exact same 1947 starting point (avg 31.6).',
+  map: 'Shared 1947 West Bengal baseline (Turn 0)',
+  econ: 32,
+  food: 30,
+  ind: 30,
+  stab: 38,
+  lit: 28,
+  status: 'Integrated',
+  wall: false,
+} as const satisfies EraEntry & { label: string };
+
+export const TURN_0_AVERAGE = 31.6;
+
 export function computeFinalAverage(era: EraEntry): number {
   const total = era.econ + era.food + era.ind + era.stab + era.lit;
   return Number((total / 5).toFixed(1));

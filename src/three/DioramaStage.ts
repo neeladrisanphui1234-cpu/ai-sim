@@ -773,10 +773,10 @@ export class DioramaStage {
     key.shadow.mapSize.height = 2048;
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 48;
-    key.shadow.camera.left = -15.5;
-    key.shadow.camera.right = 15.5;
-    key.shadow.camera.top = 10.5;
-    key.shadow.camera.bottom = -10.5;
+    key.shadow.camera.left = -19.5;
+    key.shadow.camera.right = 19.5;
+    key.shadow.camera.top = 11.5;
+    key.shadow.camera.bottom = -11.5;
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.02;
     key.shadow.radius = 3.5;
@@ -932,8 +932,8 @@ export class DioramaStage {
     this.disposableTextures.push(shadowTex, this.bangladeshLabelTex);
 
     const isFour = models.length >= 4;
-    const spacing = isFour ? 7.65 : 6.9;
-    const startX = -((models.length - 1) * spacing) / 2 - 0.15;
+    const spacing = isFour ? 5.9 : 6.9;
+    const startX = -((models.length - 1) * spacing) / 2 - (isFour ? 0.35 : 0.15);
 
     models.forEach((model, idx) => {
       const xPos = startX + idx * spacing;
@@ -976,20 +976,23 @@ export class DioramaStage {
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const padW = size.x * (this.slabs.length >= 4 ? 1.07 : 1.02);
-    const padH = size.z * 1.15;
-    const distH = (padW / 2) / Math.tan(hFov / 2);
+    const isFour = this.slabs.length >= 4;
+    // Account for front-corner (+z) perspective foreshortening so bottom-right slab never clips
+    const padW = size.x * (isFour ? 1.16 : 1.06);
+    const padH = size.z * (isFour ? 1.32 : 1.18);
+    const distH = (padW / 2) / Math.tan(hFov / 2) + (isFour ? size.z * 0.62 : 0);
     const distV = (padH / 2) / Math.tan(vFov / 2);
-    const dist = Math.max(13.2, Math.min(27.5, Math.max(distH, distV)));
+    const dist = Math.max(13.8, Math.min(42, Math.max(distH, distV)));
 
-    const elevAngle = THREE.MathUtils.degToRad(this.slabs.length >= 4 ? 30 : 28);
-    this.heroCamTarget.set(center.x + 0.05, 0.25, center.z + 0.1);
+    const elevAngle = THREE.MathUtils.degToRad(isFour ? 33 : 28);
+    const targetX = center.x + (isFour ? 0.15 : 0.05);
+    this.heroCamTarget.set(targetX, 0.2, center.z + (isFour ? 0.22 : 0.1));
     this.heroCamPos.set(
-      center.x + 0.05,
+      targetX,
       Math.max(7.6, Math.sin(elevAngle) * dist),
       Math.max(13.8, Math.cos(elevAngle) * dist),
     );
-    this.controls.maxDistance = Math.max(26, dist + 10);
+    this.controls.maxDistance = Math.max(30, dist + 12);
 
     if (this.focus === 'all' || this.focus === 'split') {
       this.camPosCurrent.copy(this.heroCamPos);
@@ -1018,7 +1021,7 @@ export class DioramaStage {
 
     // Soft radial contact shadow beneath West Bengal + Bangladesh landmass
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.2, 7.6),
+      new THREE.PlaneGeometry(5.9, 6.8),
       new THREE.MeshBasicMaterial({
         map: shadowTex,
         transparent: true,

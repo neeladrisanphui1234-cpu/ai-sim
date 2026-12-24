@@ -42,6 +42,7 @@ interface TopBarProps {
   episodeTitle: string;
   eras: string[];
   eraIndex: number;
+  isTurnZero?: boolean;
   isPlaying: boolean;
   movieMode: boolean;
   moviePaused: boolean;
@@ -89,6 +90,7 @@ export function TopBar({
   episodeTitle,
   eras,
   eraIndex,
+  isTurnZero = false,
   isPlaying,
   movieMode,
   moviePaused,
@@ -163,6 +165,7 @@ export function TopBar({
           eraLabel={eras[eraIndex] ?? ''}
           eraIndex={eraIndex}
           totalEras={eras.length}
+          isTurnZero={isTurnZero}
         />
       </div>
 

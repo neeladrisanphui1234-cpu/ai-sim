@@ -12,6 +12,7 @@ import {
   OverlayType,
   StageMode,
   StoryShot,
+  TURN_0_BASELINE,
   WorldConfig,
   WorldConfigHotspot,
   WorldConflictEvent,
@@ -95,6 +96,7 @@ class StageErrorBoundary extends Component<
 function AppInner() {
   const [episode, setEpisode] = useState<EpisodeData>(BENGAL_1947_2026);
   const [eraIndex, setEraIndex] = useState(0);
+  const [isTurnZero, setIsTurnZero] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [movieMode, setMovieMode] = useState(false);
   const [moviePaused, setMoviePaused] = useState(false);
@@ -266,7 +268,17 @@ function AppInner() {
 
   // Sync era stats into the 3D scene & trigger documentary audio cues
   useEffect(() => {
-    stageRef.current?.updateEpisodeEra(episode.models, eraIndex, currentEraLabel);
+    const syncModels = isTurnZero
+      ? episode.models.map((m) => ({
+          ...m,
+          eras: m.eras.map((e, idx) => (idx === 0 ? TURN_0_BASELINE : e)),
+        }))
+      : episode.models;
+    stageRef.current?.updateEpisodeEra(
+      syncModels,
+      isTurnZero ? 0 : eraIndex,
+      isTurnZero ? '1947 · Turn 0' : currentEraLabel,
+    );
     setActiveHotspots(stageRef.current?.getActiveHotspots() ?? []);
     setActiveConflicts(stageRef.current?.getActiveConflicts() ?? []);
 
@@ -274,7 +286,7 @@ function AppInner() {
       prev ? (stageRef.current?.getTerritoryInspection(prev.territoryId) ?? null) : null,
     );
 
-    if (prevEraRef.current !== eraIndex) {
+    if (!isTurnZero && prevEraRef.current !== eraIndex) {
       prevEraRef.current = eraIndex;
       soundRef.current?.playEraFlip();
 
@@ -285,7 +297,7 @@ function AppInner() {
         soundRef.current?.playDramaticBoom(0.95);
       }
     }
-  }, [episode, eraIndex, currentEraLabel]);
+  }, [episode, eraIndex, currentEraLabel, isTurnZero]);
 
   // Sync Shared World style mode (3D Table | Retro Tactical)
   useEffect(() => {
@@ -600,8 +612,18 @@ function AppInner() {
                 fateVerdicts[safeEra],
               ).headline
             : '';
-        const activeFocus =
-          shot.focus ?? (shot.mode === 'map' || shot.mode === 'offices' ? 'all' : focus);
+        const isValidModelFocus = (candidate: unknown): candidate is CameraFocus =>
+          typeof candidate === 'string' &&
+          (candidate === 'all' ||
+            candidate === 'split' ||
+            episode.models.some((m) => m.id === candidate));
+        const activeFocus: CameraFocus = isValidModelFocus(shot.focus)
+          ? shot.focus
+          : shot.mode === 'map' || shot.mode === 'offices'
+            ? 'all'
+            : isValidModelFocus(focus)
+              ? focus
+              : 'all';
         const activeHeadline =
           shot.caption ||
           editionHeadline ||
@@ -622,9 +644,9 @@ function AppInner() {
         setEraIndex(safeEra);
         setScriptCaption(shot.caption ?? null);
 
-        if (shot.focus) {
+        if (isValidModelFocus(shot.focus)) {
           setFocus(shot.focus);
-        } else if (shot.mode === 'map' || shot.mode === 'offices') {
+        } else if (shot.mode === 'map' || shot.mode === 'offices' || shot.focus !== undefined) {
           setFocus('all');
         }
 
@@ -933,8 +955,13 @@ function AppInner() {
     setScriptPlaying(false);
     setScriptCaption(null);
     setIsPlaying(false);
+    if (eraIndex === 0 && !isTurnZero) {
+      setIsTurnZero(true);
+      soundRef.current?.playEraFlip();
+      return;
+    }
     setEraIndex((i) => Math.max(0, i - 1));
-  }, [clearCornerDiceChoreography]);
+  }, [clearCornerDiceChoreography, eraIndex, isTurnZero]);
 
   const handleNextEra = useCallback(() => {
     soundRef.current?.unlock();
@@ -943,8 +970,14 @@ function AppInner() {
     setScriptPlaying(false);
     setScriptCaption(null);
     setIsPlaying(false);
+    if (isTurnZero) {
+      setIsTurnZero(false);
+      setEraIndex(0);
+      soundRef.current?.playEraFlip();
+      return;
+    }
     setEraIndex((i) => Math.min(episode.eras.length - 1, i + 1));
-  }, [episode.eras.length, clearCornerDiceChoreography]);
+  }, [episode.eras.length, clearCornerDiceChoreography, isTurnZero]);
 
   const handleTogglePlay = useCallback(() => {
     soundRef.current?.unlock();
@@ -958,13 +991,22 @@ function AppInner() {
       setMoviePaused((p) => !p);
       return;
     }
+    if (isTurnZero) {
+      setIsTurnZero(false);
+    }
     setIsPlaying((playing) => {
       if (!playing && eraIndex >= episode.eras.length - 1) {
         setEraIndex(0);
       }
       return !playing;
     });
-  }, [scriptPlaying, movieMode, eraIndex, episode.eras.length, clearCornerDiceChoreography]);
+  }, [scriptPlaying, movieMode, eraIndex, episode.eras.length, clearCornerDiceChoreography, isTurnZero]);
+
+  useEffect(() => {
+    if ((movieMode || scriptPlaying) && isTurnZero) {
+      setIsTurnZero(false);
+    }
+  }, [movieMode, scriptPlaying, isTurnZero]);
 
   const handleRewindAndPlay = useCallback(() => {
     soundRef.current?.unlock();
@@ -1407,6 +1449,7 @@ function AppInner() {
           episodeTitle={episode.episodeTitle}
           eras={episode.eras}
           eraIndex={eraIndex}
+          isTurnZero={isTurnZero}
           isPlaying={isPlaying}
           movieMode={movieMode}
           moviePaused={moviePaused}
@@ -1874,17 +1917,19 @@ function AppInner() {
         )}
       </main>
 
-      {/* Live 3-Line Race Sparkline (1947 -> 2026) */}
+      {/* Live 4-Line Race Sparkline (1947 Turn 0 -> 2026) */}
       <RaceSparkline
         eras={episode.eras}
         models={episode.models}
         eraIndex={eraIndex}
+        isTurnZero={isTurnZero}
       />
 
       {/* Compact Synchronized Bottom Stat Strips */}
       <BottomStatStrips
         models={episode.models}
         eraIndex={eraIndex}
+        isTurnZero={isTurnZero}
         focus={focus}
         onSelectFocus={handleSelectFocus}
       />

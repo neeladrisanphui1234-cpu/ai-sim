@@ -1,30 +1,43 @@
-import { computeFinalAverage, ModelLane } from '../types/episode';
+import { computeFinalAverage, ModelLane, TURN_0_AVERAGE, TURN_0_BASELINE } from '../types/episode';
 
 interface RaceSparklineProps {
   eras: string[];
   models: ModelLane[];
   eraIndex: number;
+  isTurnZero?: boolean;
 }
 
-export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
+export function RaceSparkline({
+  eras,
+  models,
+  eraIndex,
+  isTurnZero = false,
+}: RaceSparklineProps) {
   const width = 640;
   const height = 34;
-  const padX = 10;
+  const padX = 14;
   const padY = 5;
   const plotW = width - padX * 2;
   const plotH = height - padY * 2;
-  const maxIdx = Math.max(1, eras.length - 1);
 
-  // Compute averages per era for each model and rank current era leaders
+  // Include explicit Turn 0 (1947) point before Era 1 so all 4 lines start at one shared dot
+  const totalPoints = eras.length + 1;
+  const maxIdx = Math.max(1, totalPoints - 1);
+  const activePointIdx = isTurnZero ? 0 : eraIndex + 1;
+
+  // Compute averages per era for each model starting from shared Turn 0 baseline
   const series = models.map((m) => {
-    const pts = eras.map((_, i) => {
-      const e = m.eras[i] ?? m.eras[m.eras.length - 1];
-      return computeFinalAverage(e);
-    });
+    const pts = [
+      TURN_0_AVERAGE,
+      ...eras.map((_, i) => {
+        const e = m.eras[i] ?? m.eras[m.eras.length - 1];
+        return computeFinalAverage(e);
+      }),
+    ];
     return {
       model: m,
       pts,
-      currentAvg: pts[eraIndex] ?? pts[0] ?? 0,
+      currentAvg: pts[activePointIdx] ?? TURN_0_AVERAGE,
     };
   });
 
@@ -36,6 +49,9 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
     return padY + (1 - (norm - 20) / 80) * plotH;
   };
 
+  const t0x = toX(0);
+  const t0y = toY(TURN_0_AVERAGE);
+
   return (
     <div
       aria-label="Live AI Civilization Race Sparkline"
@@ -44,11 +60,13 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
       {/* Left Label */}
       <div className="flex items-center gap-2 shrink-0">
         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-          Race {eras[0]?.split('–')[0] ?? '1947'} → {eras[eraIndex]?.split('–')[1] ?? eras[eraIndex]}
+          {isTurnZero
+            ? `Turn 0 · ${TURN_0_BASELINE.label} Baseline (${TURN_0_AVERAGE})`
+            : `Race ${TURN_0_BASELINE.label} → ${eras[eraIndex]?.split('–')[1] ?? eras[eraIndex]}`}
         </span>
       </div>
 
-      {/* Center 3-Line SVG Sparkline */}
+      {/* Center 4-Line SVG Sparkline starting at shared Turn 0 point */}
       <div className="flex-1 max-w-2xl h-[34px]">
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -66,8 +84,8 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
             strokeWidth="1"
           />
 
-          {/* Vertical era ticks */}
-          {eras.map((_, i) => (
+          {/* Vertical ticks for Turn 0 + each era */}
+          {Array.from({ length: totalPoints }).map((_, i) => (
             <line
               key={i}
               x1={toX(i)}
@@ -75,48 +93,74 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
               x2={toX(i)}
               y2={height - padY}
               stroke={
-                i === eraIndex
-                  ? 'rgba(251,191,36,0.38)'
-                  : 'rgba(148,163,184,0.1)'
+                i === activePointIdx
+                  ? 'rgba(251,191,36,0.45)'
+                  : i === 0
+                    ? 'rgba(226,232,240,0.22)'
+                    : 'rgba(148,163,184,0.1)'
               }
-              strokeWidth={i === eraIndex ? 1.5 : 1}
+              strokeWidth={i === activePointIdx ? 1.5 : 1}
             />
           ))}
 
-          {/* Model Paths up to current eraIndex */}
+          {/* Model Paths from Turn 0 (i=0) up to activePointIdx */}
           {series.map(({ model, pts }) => {
-            const visiblePts = pts.slice(0, eraIndex + 1);
+            const visiblePts = pts.slice(0, activePointIdx + 1);
             const pathD = visiblePts
               .map((val, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)},${toY(val).toFixed(1)}`)
               .join(' ');
-            const lastVal = visiblePts[visiblePts.length - 1] ?? 0;
-            const lx = toX(eraIndex);
+            const lastVal = visiblePts[visiblePts.length - 1] ?? TURN_0_AVERAGE;
+            const lx = toX(activePointIdx);
             const ly = toY(lastVal);
 
             const isReal = model.id === 'real';
             return (
               <g key={model.id}>
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke={model.color}
-                  strokeWidth={isReal ? '2.0' : '2.2'}
-                  strokeDasharray={isReal ? '5 4' : undefined}
-                  strokeOpacity={isReal ? 0.9 : 1}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle
-                  cx={lx}
-                  cy={ly}
-                  r={isReal ? '3.0' : '3.5'}
-                  fill={model.color}
-                  stroke="#090d16"
-                  strokeWidth="1.5"
-                />
+                {visiblePts.length > 1 && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={model.color}
+                    strokeWidth={isReal ? '2.0' : '2.2'}
+                    strokeDasharray={isReal ? '5 4' : undefined}
+                    strokeOpacity={isReal ? 0.9 : 1}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+                {!isTurnZero && (
+                  <circle
+                    cx={lx}
+                    cy={ly}
+                    r={isReal ? '3.0' : '3.5'}
+                    fill={model.color}
+                    stroke="#090d16"
+                    strokeWidth="1.5"
+                  />
+                )}
               </g>
             );
           })}
+
+          {/* Single Shared 1947 Turn 0 Origin Dot */}
+          <circle
+            cx={t0x}
+            cy={t0y}
+            r={isTurnZero ? '4.8' : '3.4'}
+            fill="#f8fafc"
+            stroke="#090d16"
+            strokeWidth="1.5"
+          />
+          <text
+            x={t0x + 6}
+            y={Math.min(height - 2, t0y + 10)}
+            fill="rgba(226,232,240,0.75)"
+            fontSize="8"
+            fontFamily="monospace"
+            fontWeight="600"
+          >
+            T0
+          </text>
         </svg>
       </div>
 
@@ -131,7 +175,9 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
                 isReal ? 'text-stone-300' : ''
               }`}
             >
-              <span className="text-slate-500">{isReal ? 'EST' : `#${idx + 1}`}</span>
+              <span className="text-slate-500">
+                {isTurnZero ? 'T0' : isReal ? 'EST' : `#${idx + 1}`}
+              </span>
               <span
                 className={
                   isReal
