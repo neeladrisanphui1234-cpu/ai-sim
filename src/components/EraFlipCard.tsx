@@ -1,3 +1,5 @@
+import { useRegion } from '../regions/RegionContext';
+
 interface EraFlipCardProps {
   eraLabel: string;
   eraIndex: number;
@@ -11,8 +13,9 @@ export function EraFlipCard({
   totalEras,
   isTurnZero = false,
 }: EraFlipCardProps) {
+  const { region } = useRegion();
   const headerText = isTurnZero ? 'TURN 0' : `ERA ${eraIndex + 1}/${totalEras}`;
-  const mainLabel = isTurnZero ? '1947' : eraLabel;
+  const mainLabel = isTurnZero ? region.startingBaseline.label : eraLabel;
 
   return (
     <div className="flex items-center gap-3 shrink-0">

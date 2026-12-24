@@ -1,4 +1,5 @@
-import { computeFinalAverage, ModelLane, TURN_0_AVERAGE, TURN_0_BASELINE } from '../types/episode';
+import { computeFinalAverage, ModelLane } from '../types/episode';
+import { useRegion } from '../regions/RegionContext';
 
 interface RaceSparklineProps {
   eras: string[];
@@ -13,6 +14,10 @@ export function RaceSparkline({
   eraIndex,
   isTurnZero = false,
 }: RaceSparklineProps) {
+  const { region } = useRegion();
+  const baselineLabel = region.startingBaseline.label;
+  const baselineAvg = region.startingBaseline.avg;
+
   const width = 640;
   const height = 34;
   const padX = 14;
@@ -20,7 +25,7 @@ export function RaceSparkline({
   const plotW = width - padX * 2;
   const plotH = height - padY * 2;
 
-  // Include explicit Turn 0 (1947) point before Era 1 so all 4 lines start at one shared dot
+  // Include explicit Turn 0 point before Era 1 so all 4 lines start at one shared dot
   const totalPoints = eras.length + 1;
   const maxIdx = Math.max(1, totalPoints - 1);
   const activePointIdx = isTurnZero ? 0 : eraIndex + 1;
@@ -28,7 +33,7 @@ export function RaceSparkline({
   // Compute averages per era for each model starting from shared Turn 0 baseline
   const series = models.map((m) => {
     const pts = [
-      TURN_0_AVERAGE,
+      baselineAvg,
       ...eras.map((_, i) => {
         const e = m.eras[i] ?? m.eras[m.eras.length - 1];
         return computeFinalAverage(e);
@@ -37,7 +42,7 @@ export function RaceSparkline({
     return {
       model: m,
       pts,
-      currentAvg: pts[activePointIdx] ?? TURN_0_AVERAGE,
+      currentAvg: pts[activePointIdx] ?? baselineAvg,
     };
   });
 
@@ -50,7 +55,7 @@ export function RaceSparkline({
   };
 
   const t0x = toX(0);
-  const t0y = toY(TURN_0_AVERAGE);
+  const t0y = toY(baselineAvg);
 
   return (
     <div
@@ -61,8 +66,8 @@ export function RaceSparkline({
       <div className="flex items-center gap-2 shrink-0">
         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
           {isTurnZero
-            ? `Turn 0 · ${TURN_0_BASELINE.label} Baseline (${TURN_0_AVERAGE})`
-            : `Race ${TURN_0_BASELINE.label} → ${eras[eraIndex]?.split('–')[1] ?? eras[eraIndex]}`}
+            ? `Turn 0 · ${baselineLabel} Baseline (${baselineAvg})`
+            : `Race ${baselineLabel} → ${eras[eraIndex]?.split('–')[1] ?? eras[eraIndex]}`}
         </span>
       </div>
 
@@ -109,7 +114,7 @@ export function RaceSparkline({
             const pathD = visiblePts
               .map((val, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)},${toY(val).toFixed(1)}`)
               .join(' ');
-            const lastVal = visiblePts[visiblePts.length - 1] ?? TURN_0_AVERAGE;
+            const lastVal = visiblePts[visiblePts.length - 1] ?? baselineAvg;
             const lx = toX(activePointIdx);
             const ly = toY(lastVal);
 

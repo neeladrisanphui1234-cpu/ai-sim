@@ -12,13 +12,14 @@ import {
   OverlayType,
   StageMode,
   StoryShot,
-  TURN_0_BASELINE,
   WorldConfig,
   WorldConfigHotspot,
   WorldConflictEvent,
   WorldStyleMode,
   normalizeStoryShot,
 } from './types/episode';
+import { resolveRegionConfig } from './regions';
+import { RegionProvider, useRegion } from './regions/RegionContext';
 import { DioramaStage } from './three/DioramaStage';
 import { SharedWorldInspection } from './three/SharedWorldStage';
 import { computeGroundInfraTier } from './three/StreetWorld';
@@ -94,6 +95,7 @@ class StageErrorBoundary extends Component<
 }
 
 function AppInner() {
+  const { activeRegionId, region, regions, setActiveRegionId } = useRegion();
   const [episode, setEpisode] = useState<EpisodeData>(BENGAL_1947_2026);
   const [eraIndex, setEraIndex] = useState(0);
   const [isTurnZero, setIsTurnZero] = useState(true);
@@ -233,6 +235,7 @@ function AppInner() {
           setInspectedTerritory(info);
         },
         ep.worldConfig,
+        region,
       );
       stageRef.current = stage;
       stage.setWorldStyleMode(worldStyleModeRef.current);
@@ -270,16 +273,18 @@ function AppInner() {
 
   // Sync era stats into the 3D scene & trigger documentary audio cues
   useEffect(() => {
+    stageRef.current?.setRegion(region);
+    const baseline = region.startingBaseline;
     const syncModels = isTurnZero
       ? episode.models.map((m) => ({
           ...m,
-          eras: m.eras.map((e, idx) => (idx === 0 ? TURN_0_BASELINE : e)),
+          eras: m.eras.map((e, idx) => (idx === 0 ? baseline : e)),
         }))
       : episode.models;
     stageRef.current?.updateEpisodeEra(
       syncModels,
       isTurnZero ? 0 : eraIndex,
-      isTurnZero ? '1947 · Turn 0' : currentEraLabel,
+      isTurnZero ? `${baseline.label} · Turn 0` : currentEraLabel,
     );
     setActiveHotspots(stageRef.current?.getActiveHotspots() ?? []);
     setActiveConflicts(stageRef.current?.getActiveConflicts() ?? []);
@@ -299,7 +304,7 @@ function AppInner() {
         soundRef.current?.playDramaticBoom(0.95);
       }
     }
-  }, [episode, eraIndex, currentEraLabel, isTurnZero]);
+  }, [episode, eraIndex, currentEraLabel, isTurnZero, region]);
 
   // Sync Shared World style mode (3D Table | Retro Tactical)
   useEffect(() => {
@@ -1041,12 +1046,14 @@ function AppInner() {
       setStageMode('map');
       setFocus('all');
       setWorldPresetId(nextEpisode.worldConfig?.id ?? 'episode_custom');
+      const resolvedRegion = resolveRegionConfig(nextEpisode.regionId);
+      setActiveRegionId(resolvedRegion.id);
       const maxEra = Math.max(0, nextEpisode.eras.length - 1);
       const rawShots = nextEpisode.storyScript ?? BENGAL_STORY_SCRIPT;
       setStoryShots(rawShots.map((s) => normalizeStoryShot(s, maxEra)));
       setEpisode(nextEpisode);
     },
-    [clearCornerDiceChoreography],
+    [clearCornerDiceChoreography, setActiveRegionId],
   );
 
   const handleLoadStoryScript = useCallback(
@@ -1476,6 +1483,9 @@ function AppInner() {
       {!cleanRecordMode && (
         <TopBar
           episodeTitle={episode.episodeTitle}
+          regionId={activeRegionId}
+          regions={regions}
+          onSelectRegionId={setActiveRegionId}
           eras={episode.eras}
           eraIndex={eraIndex}
           isTurnZero={isTurnZero}
@@ -1584,7 +1594,7 @@ function AppInner() {
                   (p, idx) => (p.id ?? `preset_${idx}`) === worldPresetId,
                 )?.name ??
                 episode.sharedWorld?.name ??
-                'Bengal Shared World'
+                region.geo.sceneLabels.sharedWorldFallbackName
               }
               eraLabel={currentEraLabel}
               inspection={inspectedTerritory}
@@ -1737,12 +1747,12 @@ function AppInner() {
                 />
                 <span>
                   {stageMode === 'port'
-                    ? 'Haldia Deepwater Port'
+                    ? region.geo.sceneLabels.portTitle
                     : stageMode === 'factory'
-                      ? 'Durgapur Steelworks'
+                      ? region.geo.sceneLabels.factoryTitle
                       : stageMode === 'delta'
-                        ? 'Sundarbans & Rice Delta'
-                        : 'Street Level'}{' '}
+                        ? region.geo.sceneLabels.deltaTitle
+                        : region.geo.sceneLabels.streetTitle}{' '}
                   · {streetModel.id === 'real' ? 'Real History (Est.)' : streetModel.name} · {currentEraLabel}
                 </span>
                 {stageMode !== 'street' && (
@@ -2058,7 +2068,9 @@ function AppInner() {
 export default function App() {
   return (
     <StageErrorBoundary>
-      <AppInner />
+      <RegionProvider>
+        <AppInner />
+      </RegionProvider>
     </StageErrorBoundary>
   );
 }

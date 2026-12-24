@@ -466,6 +466,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
 
 export interface EpisodeData {
   episodeTitle: string;
+  regionId?: string;
   coldOpen: ColdOpenCardItem[];
   eras: string[];
   models: ModelLane[];

@@ -1,0 +1,114 @@
+import { EraEntry, FateShockStat, ModelVerdict } from '../types/episode';
+
+export interface RegionMetricLabels {
+  econ: string;
+  food: string;
+  ind: string;
+  stab: string;
+  lit: string;
+}
+
+export interface RegionNeighborShape {
+  id: string;
+  label: string;
+  polygonXZ: [number, number][];
+  labelPosXZ: [number, number];
+  labelRotationZ?: number;
+  offsetX?: number;
+  offsetY?: number;
+}
+
+export interface RegionLandmarks {
+  darjeeling: [number, number];
+  kalimpong: [number, number];
+  siliguri: [number, number];
+  durgapur: [number, number];
+  asansol: [number, number];
+  kolkata: [number, number];
+  saltLake: [number, number];
+  haldia: [number, number];
+  deltaSpots: [number, number][];
+  neighborCenter: [number, number];
+}
+
+export interface RegionSceneLabels {
+  portTitle: string;
+  factoryTitle: string;
+  deltaTitle: string;
+  streetTitle: string;
+  sharedWorldFallbackName: string;
+  verdictHeading: string;
+  firstEraFallback: string;
+  finalYearFallback: string;
+}
+
+export interface RegionGeoConfig {
+  primaryOutlineXZ: [number, number][];
+  borderPolylineXZ: [number, number][];
+  neighborShapes: RegionNeighborShape[];
+  riverPointsXZ: [number, number][];
+  riverElevationY: number;
+  landmarks: RegionLandmarks;
+  sceneLabels: RegionSceneLabels;
+}
+
+export interface RegionStartingBaseline extends EraEntry {
+  label: string;
+  avg: number;
+}
+
+export interface RegionEraMetadata {
+  id: string;
+  yearRange: string;
+  label: string;
+  headline: string;
+  defaultShock?: {
+    title: string;
+    test: FateShockStat;
+    description: string;
+  };
+}
+
+export interface RegionRealHistoryBenchmark {
+  id: string;
+  name: string;
+  archetype: string;
+  color: string;
+  verdict: ModelVerdict;
+  debateLines: string[];
+  eras: EraEntry[];
+}
+
+export interface RegionThemePalette {
+  waterColor: number;
+  riverBedColor: number;
+  slabPlinthColor: number;
+  realPlinthColor: number;
+  realTerrainStops: [string, string, string];
+  realBenchmarkColor: string;
+  realBadgeColor: string;
+  neighborColor: number;
+  borderAccentColor: string;
+}
+
+export interface RegionConfig {
+  id: string;
+  displayName: string;
+  subtitle: string;
+  timeframeLabel: string;
+  geo: RegionGeoConfig;
+  startingBaseline: RegionStartingBaseline;
+  eras: RegionEraMetadata[];
+  realHistoryBenchmark: RegionRealHistoryBenchmark;
+  metricLabels: RegionMetricLabels;
+  theme: RegionThemePalette;
+  defaultWorldPresetId?: string;
+}
+
+export const DEFAULT_METRIC_LABELS: RegionMetricLabels = {
+  econ: 'Economy',
+  food: 'Food',
+  ind: 'Industry',
+  stab: 'Stability',
+  lit: 'Literacy',
+};

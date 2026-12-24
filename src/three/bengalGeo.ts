@@ -344,7 +344,7 @@ export function drawCalloutTexture(
   return drawDynamicCalloutPill(canvas, text, accentColor, isCrisis);
 }
 
-export function createBangladeshLabelTexture(): THREE.CanvasTexture {
+export function createRegionLabelTexture(label: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
@@ -354,9 +354,13 @@ export function createBangladeshLabelTexture(): THREE.CanvasTexture {
   ctx.font = '600 32px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('BANGLADESH', 256, 64);
+  ctx.fillText(label.toUpperCase(), 256, 64);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+export function createBangladeshLabelTexture(): THREE.CanvasTexture {
+  return createRegionLabelTexture('BANGLADESH');
 }

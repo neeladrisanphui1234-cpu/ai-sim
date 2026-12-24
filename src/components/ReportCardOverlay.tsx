@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Award, BookOpen, Coins, Factory, Shield, Wheat, X } from 'lucide-react';
 import { computeFinalAverage, ModelLane } from '../types/episode';
+import { useRegion } from '../regions/RegionContext';
 
 interface ReportCardOverlayProps {
   episodeTitle: string;
@@ -11,12 +12,12 @@ interface ReportCardOverlayProps {
   onClose: () => void;
 }
 
-const RUBRIC_COLUMNS = [
-  { key: 'econ', label: 'Economy', Icon: Coins },
-  { key: 'food', label: 'Food', Icon: Wheat },
-  { key: 'ind', label: 'Industry', Icon: Factory },
-  { key: 'stab', label: 'Stability', Icon: Shield },
-  { key: 'lit', label: 'Literacy', Icon: BookOpen },
+const RUBRIC_ICONS = [
+  { key: 'econ', Icon: Coins },
+  { key: 'food', Icon: Wheat },
+  { key: 'ind', Icon: Factory },
+  { key: 'stab', Icon: Shield },
+  { key: 'lit', Icon: BookOpen },
 ] as const;
 
 export function ReportCardOverlay({
@@ -27,8 +28,14 @@ export function ReportCardOverlay({
   autoScrollDurationMs = 6000,
   onClose,
 }: ReportCardOverlayProps) {
+  const { region } = useRegion();
+  const RUBRIC_COLUMNS = RUBRIC_ICONS.map((col) => ({
+    ...col,
+    label: region.metricLabels[col.key],
+  }));
   const finalEraIndex = eras.length - 1;
-  const finalEraLabel = eras[finalEraIndex] ?? '2014–2026';
+  const finalEraLabel =
+    eras[finalEraIndex] ?? region.geo.sceneLabels.finalYearFallback;
 
   const ranked = [...models]
     .map((model) => {
@@ -214,7 +221,7 @@ export function ReportCardOverlay({
           {/* 2026 Final Verdicts (adaptive 3/4-column editorial cards) */}
           <div>
             <h3 className="font-mono text-xs uppercase tracking-[0.16em] text-[#6b655a] mb-3">
-              2026 Final Verdict — Regrets &amp; Defining Gambles
+              {region.geo.sceneLabels.verdictHeading}
             </h3>
             <div
               className={`grid grid-cols-1 gap-4 ${

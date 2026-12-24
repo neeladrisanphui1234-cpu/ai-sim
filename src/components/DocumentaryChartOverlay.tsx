@@ -9,7 +9,8 @@ import {
   Wheat,
   X,
 } from 'lucide-react';
-import { DocumentaryChartType, ModelLane, TURN_0_AVERAGE } from '../types/episode';
+import { DocumentaryChartType, ModelLane } from '../types/episode';
+import { useRegion } from '../regions/RegionContext';
 
 interface DocumentaryChartOverlayProps {
   chartType: DocumentaryChartType;
@@ -133,6 +134,9 @@ export function DocumentaryChartOverlay({
   onSelectChartType,
   onClose,
 }: DocumentaryChartOverlayProps) {
+  const { region } = useRegion();
+  const baselineLabel = region.startingBaseline.label;
+  const baselineAvg = region.startingBaseline.avg;
   const eraLabel = eras[eraIndex] ?? '';
   const prevEraIndex = Math.max(0, eraIndex - 1);
   const oneLineContext =
@@ -355,7 +359,7 @@ export function DocumentaryChartOverlay({
                 const xFor = (i: number) =>
                   totalPts <= 1 ? 380 : 36 + (i / (totalPts - 1)) * 704;
                 const pts = [
-                  { x: xFor(0), y: 108 - (TURN_0_AVERAGE / 100) * 96, avg: TURN_0_AVERAGE },
+                  { x: xFor(0), y: 108 - (baselineAvg / 100) * 96, avg: baselineAvg },
                   ...m.eras.slice(0, eraIndex + 1).map((e, i) => {
                     const avg = (e.econ + e.food + e.ind + e.stab + e.lit) / 5;
                     return { x: xFor(i + 1), y: 108 - (avg / 100) * 96, avg };
@@ -403,10 +407,10 @@ export function DocumentaryChartOverlay({
                 );
               })}
 
-              {/* Shared 1947 Turn 0 baseline dot */}
+              {/* Shared Turn 0 baseline dot */}
               <circle
                 cx={36}
-                cy={108 - (TURN_0_AVERAGE / 100) * 96}
+                cy={108 - (baselineAvg / 100) * 96}
                 r="4.5"
                 fill="#f8fafc"
                 stroke="#0b101c"
@@ -415,7 +419,7 @@ export function DocumentaryChartOverlay({
             </svg>
           </div>
           <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 px-1">
-            <span className="text-slate-200 font-bold">1947 (T0)</span>
+            <span className="text-slate-200 font-bold">{baselineLabel} (T0)</span>
             {eras.map((e, i) => (
               <span
                 key={e}

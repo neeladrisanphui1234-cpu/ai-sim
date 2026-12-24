@@ -36,10 +36,14 @@ import {
   WorldConfig,
   WorldStyleMode,
 } from '../types/episode';
+import { RegionConfig } from '../regions';
 import { EraFlipCard } from './EraFlipCard';
 
 interface TopBarProps {
   episodeTitle: string;
+  regionId: string;
+  regions: RegionConfig[];
+  onSelectRegionId: (regionId: string) => void;
   eras: string[];
   eraIndex: number;
   isTurnZero?: boolean;
@@ -88,6 +92,9 @@ interface TopBarProps {
 
 export function TopBar({
   episodeTitle,
+  regionId,
+  regions,
+  onSelectRegionId,
   eras,
   eraIndex,
   isTurnZero = false,
@@ -156,11 +163,26 @@ export function TopBar({
 
   return (
     <header className="relative z-20 flex items-center justify-between gap-2 px-3.5 py-2 bg-[#0b0f1c]/96 border-b border-slate-800/90">
-      {/* Left: Episode Title + Tear-off Calendar Era Card (always visible even in Clean Record Mode) */}
-      <div className="flex items-center gap-3 min-w-0">
+      {/* Left: Episode Title + Region Selector + Tear-off Calendar Era Card */}
+      <div className="flex items-center gap-2.5 min-w-0">
         <h1 className="font-[var(--font-display)] text-sm lg:text-base font-bold tracking-tight text-slate-50 truncate whitespace-nowrap">
           {episodeTitle}
         </h1>
+        {!cleanRecordMode && regions.length > 0 && (
+          <select
+            aria-label="Active Region"
+            value={regionId}
+            onChange={(e) => onSelectRegionId(e.target.value)}
+            title="Switch Region / State Config"
+            className="hidden md:block bg-[#141a29] border border-slate-700/80 rounded-md px-2 py-1 text-[11px] font-medium text-slate-200 focus:outline-none focus:border-amber-400/70 max-w-[130px] truncate cursor-pointer shrink-0"
+          >
+            {regions.map((r) => (
+              <option key={r.id} value={r.id} className="bg-[#0b0f1c] text-slate-100">
+                {r.displayName}
+              </option>
+            ))}
+          </select>
+        )}
         <EraFlipCard
           eraLabel={eras[eraIndex] ?? ''}
           eraIndex={eraIndex}

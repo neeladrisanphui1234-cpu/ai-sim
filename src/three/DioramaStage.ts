@@ -14,16 +14,12 @@ import {
   normalizeWorldConfig,
 } from '../types/episode';
 import {
-  BANGLADESH_XZ,
-  EASTERN_BORDER_XZ,
-  HOOGHLY_POINTS,
-  LANDMARKS,
-  WEST_BENGAL_XZ,
   buildLeaderFigure,
-  createBangladeshLabelTexture,
+  createRegionLabelTexture,
   createShapeFromXZ,
   drawCalloutTexture,
 } from './bengalGeo';
+import { RegionConfig, WEST_BENGAL_REGION } from '../regions';
 import { GroundSceneKind, StreetWorld } from './StreetWorld';
 import { OfficesWorld } from './OfficesWorld';
 import { SharedWorldInspection, SharedWorldStage } from './SharedWorldStage';
@@ -637,7 +633,8 @@ export class DioramaStage {
   private slabs: SlabController[] = [];
   private dustPoints: THREE.Points | null = null;
   private dustPositions: Float32Array | null = null;
-  private bangladeshLabelTex: THREE.CanvasTexture | null = null;
+  private region: RegionConfig = WEST_BENGAL_REGION;
+  private neighborLabelTexes: THREE.CanvasTexture[] = [];
 
   private streetWorld: StreetWorld;
   private officesWorld: OfficesWorld;
@@ -657,7 +654,7 @@ export class DioramaStage {
 
   private focus: CameraFocus = 'all';
   private spotlightOverride: string | null = null;
-  private currentEraLabel = '1947–1956';
+  private currentEraLabel = WEST_BENGAL_REGION.geo.sceneLabels.firstEraFallback;
   private userControlling = false;
   // Hero camera ~30% closer at ~28 degree pitch + cubic transition tracking
   private camPosStart = new THREE.Vector3(0, 7.6, 13.8);
@@ -681,9 +678,12 @@ export class DioramaStage {
     sharedWorld?: SharedWorldData,
     onInspectTerritory?: (info: SharedWorldInspection | null) => void,
     worldConfig?: WorldConfig,
+    region: RegionConfig = WEST_BENGAL_REGION,
   ) {
     this.container = container;
     this.currentModels = models;
+    this.region = region;
+    this.currentEraLabel = region.geo.sceneLabels.firstEraFallback;
     this.onSelectSlab = onSelectSlab;
     this.onInspectTerritory = onInspectTerritory;
     this.isSoftwareGl = detectSoftwareGl();
@@ -925,11 +925,21 @@ export class DioramaStage {
     this.setFocus('all');
   }
 
+  public setRegion(region: RegionConfig): void {
+    if (this.region.id === region.id) return;
+    this.region = region;
+    this.currentEraLabel = region.geo.sceneLabels.firstEraFallback;
+    this.clearSlabs();
+    this.buildSlabs(this.currentModels, this.streetEraIndex);
+  }
+
   private buildSlabs(models: ModelLane[], initialEraIndex: number): void {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const shadowTex = createContactShadowTexture();
-    this.bangladeshLabelTex = createBangladeshLabelTexture();
-    this.disposableTextures.push(shadowTex, this.bangladeshLabelTex);
+    this.neighborLabelTexes = this.region.geo.neighborShapes.map((n) =>
+      createRegionLabelTexture(n.label),
+    );
+    this.disposableTextures.push(shadowTex, ...this.neighborLabelTexes);
 
     const isFour = models.length >= 4;
     const spacing = isFour ? 5.9 : 6.9;
@@ -1033,8 +1043,8 @@ export class DioramaStage {
     contactShadow.position.set(0.35, -0.365, -0.05);
     root.add(contactShadow);
 
-    // 1. Accurate Extruded West Bengal Silhouette (3 geological layers)
-    const wbShape = createShapeFromXZ(WEST_BENGAL_XZ);
+    // 1. Accurate Extruded Primary Region Silhouette (3 geological layers)
+    const wbShape = createShapeFromXZ(this.region.geo.primaryOutlineXZ);
 
     const plinthGeo = new THREE.ExtrudeGeometry(wbShape, {
       depth: 0.3,
@@ -1149,45 +1159,48 @@ export class DioramaStage {
     landMesh.userData.slabId = model.id;
     root.add(landMesh);
 
-    // 2. Dimmed, Translucent Dark-Slate Bangladesh Landmass immediately East + "BANGLADESH" Label
-    const bdShape = createShapeFromXZ(BANGLADESH_XZ);
-    const bdGeo = new THREE.ExtrudeGeometry(bdShape, {
-      depth: 0.18,
-      bevelEnabled: true,
-      bevelThickness: 0.02,
-      bevelSize: 0.02,
-      bevelSegments: 1,
-    });
-    bdGeo.rotateX(-Math.PI / 2);
-    const bdMat = new THREE.MeshStandardMaterial({
-      color: 0x161f33,
-      roughness: 0.72,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.56,
-    });
-    const bdMesh = new THREE.Mesh(bdGeo, bdMat);
-    bdMesh.position.set(0.06, -0.26, 0); // Slightly offset east & lower elevation than West Bengal
-    bdMesh.receiveShadow = true;
-    root.add(bdMesh);
+    // 2. Dimmed, Translucent Neighbor Landmasses + Dynamic Labels from RegionConfig
+    this.region.geo.neighborShapes.forEach((neighbor, nIdx) => {
+      const nbShape = createShapeFromXZ(neighbor.polygonXZ);
+      const nbGeo = new THREE.ExtrudeGeometry(nbShape, {
+        depth: 0.18,
+        bevelEnabled: true,
+        bevelThickness: 0.02,
+        bevelSize: 0.02,
+        bevelSegments: 1,
+      });
+      nbGeo.rotateX(-Math.PI / 2);
+      const nbMat = new THREE.MeshStandardMaterial({
+        color: this.region.theme.neighborColor,
+        roughness: 0.72,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.56,
+      });
+      const nbMesh = new THREE.Mesh(nbGeo, nbMat);
+      nbMesh.position.set(neighbor.offsetX ?? 0.06, neighbor.offsetY ?? -0.26, 0);
+      nbMesh.receiveShadow = true;
+      root.add(nbMesh);
 
-    if (this.bangladeshLabelTex) {
-      const bdLabel = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.75, 0.44),
-        new THREE.MeshBasicMaterial({
-          map: this.bangladeshLabelTex,
-          transparent: true,
-          depthWrite: false,
-        }),
-      );
-      bdLabel.rotation.x = -Math.PI / 2;
-      bdLabel.rotation.z = Math.PI / 2.4;
-      bdLabel.position.set(LANDMARKS.bangladeshCenter[0], -0.04, LANDMARKS.bangladeshCenter[1]);
-      root.add(bdLabel);
-    }
+      const labelTex = this.neighborLabelTexes[nIdx];
+      if (labelTex) {
+        const nbLabel = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.75, 0.44),
+          new THREE.MeshBasicMaterial({
+            map: labelTex,
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+        nbLabel.rotation.x = -Math.PI / 2;
+        nbLabel.rotation.z = neighbor.labelRotationZ ?? Math.PI / 2.4;
+        nbLabel.position.set(neighbor.labelPosXZ[0], -0.04, neighbor.labelPosXZ[1]);
+        root.add(nbLabel);
+      }
+    });
 
-    // 3. Soft Illuminated West Bengal Coastline Glow & Crisis Rim
-    const coastPts = WEST_BENGAL_XZ.map(([px, pz]) => new THREE.Vector3(px, -0.22, pz));
+    // 3. Soft Illuminated Primary Outline Coastline Glow & Crisis Rim
+    const coastPts = this.region.geo.primaryOutlineXZ.map(([px, pz]) => new THREE.Vector3(px, -0.22, pz));
     const coastCurve = new THREE.CatmullRomCurve3(coastPts, true);
     const coastGeo = new THREE.TubeGeometry(coastCurve, 110, 0.042, 6, true);
     const coastGlowMat = new THREE.MeshStandardMaterial({
@@ -1216,8 +1229,9 @@ export class DioramaStage {
     const peakMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65, flatShading: true });
 
-    const [dx, dz] = LANDMARKS.darjeeling;
-    const [kx, kz] = LANDMARKS.kalimpong;
+    const lm = this.region.geo.landmarks;
+    const [dx, dz] = lm.darjeeling;
+    const [kx, kz] = lm.kalimpong;
     const peaks = [
       { x: dx - 0.12, z: dz + 0.05, r: 0.24, h: 0.44 },
       { x: dx + 0.12, z: dz - 0.02, r: 0.28, h: 0.56 },
@@ -1238,19 +1252,22 @@ export class DioramaStage {
       }
     }
 
-    // 5. Sunken Glossy Hooghly / Ganga River + Estuary Shelf
-    const riverCurve = new THREE.CatmullRomCurve3(HOOGHLY_POINTS);
+    // 5. Sunken Glossy Primary River + Estuary Shelf
+    const riverPts = this.region.geo.riverPointsXZ.map(
+      ([rx, rz]) => new THREE.Vector3(rx, this.region.geo.riverElevationY, rz),
+    );
+    const riverCurve = new THREE.CatmullRomCurve3(riverPts);
     const bedGeo = new THREE.TubeGeometry(riverCurve, 48, 0.12, 6, false);
     bedGeo.scale(1, 0.1, 1);
     const bedMesh = new THREE.Mesh(
       bedGeo,
-      new THREE.MeshStandardMaterial({ color: 0x0b2533, roughness: 0.8 }),
+      new THREE.MeshStandardMaterial({ color: this.region.theme.riverBedColor, roughness: 0.8 }),
     );
     bedMesh.position.y = 0.185;
     root.add(bedMesh);
 
     const waterMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0891b2,
+      color: this.region.theme.waterColor,
       roughness: 0.09,
       metalness: 0.08,
       clearcoat: 1.0,
@@ -1295,9 +1312,9 @@ export class DioramaStage {
     podiumRoot.userData.slabId = model.id;
     root.add(podiumRoot);
 
-    // 7. Calcutta Core & Haldia Port Pad
-    const [kolX, kolZ] = LANDMARKS.kolkata;
-    const [halX, halZ] = LANDMARKS.haldia;
+    // 7. Primary Capital Core & Port Pad
+    const [kolX, kolZ] = lm.kolkata;
+    const [halX, halZ] = lm.haldia;
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.76, metalness: 0.16 });
 
     const kolPad = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.03, 0.54), concreteMat);
@@ -1323,7 +1340,7 @@ export class DioramaStage {
     halPad.receiveShadow = true;
     root.add(halPad);
 
-    // 8. Industry: Durgapur & Asansol Steel Mills (Grok gets taller 1.45x chimneys)
+    // 8. Industry: Primary & Secondary Steel Mills (Grok gets taller 1.45x chimneys)
     const steelMills: THREE.Group[] = [];
     const furnaceMats: THREE.MeshStandardMaterial[] = [];
     const smokePuffs: SmokePuff[] = [];
@@ -1337,7 +1354,7 @@ export class DioramaStage {
     const smokeGeo = new THREE.IcosahedronGeometry(0.068, 0);
     const chimneyMult = model.id === 'grok' ? 1.45 : 1.0;
 
-    for (const [mx, mz] of [LANDMARKS.durgapur, LANDMARKS.asansol]) {
+    for (const [mx, mz] of [lm.durgapur, lm.asansol]) {
       const mill = buildSteelMill(0.84, chimneyMult, furnaceMats);
       mill.position.set(mx, 0.21, mz);
       root.add(mill);
@@ -1357,9 +1374,9 @@ export class DioramaStage {
       }
     }
 
-    // Salt Lake / Rajarhat Glass Tech Skyline + Fiber-Optic Highway to Siliguri
-    const [slX, slZ] = LANDMARKS.saltLake;
-    const [silX, silZ] = LANDMARKS.siliguri;
+    // Tech Hub Glass Skyline + Fiber-Optic Highway to North Hub
+    const [slX, slZ] = lm.saltLake;
+    const [silX, silZ] = lm.siliguri;
     const techTowers: THREE.Group[] = [];
     const techWindowMats: THREE.MeshStandardMaterial[] = [];
     const towerAccent = model.id === 'chatgpt' ? 0xe0f2fe : accentHex;
@@ -1377,7 +1394,7 @@ export class DioramaStage {
 
     const fiberCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(slX + 0.2, 0.23, slZ),
-      new THREE.Vector3(LANDMARKS.durgapur[0] * 0.25 + 0.35, 0.23, 0.35),
+      new THREE.Vector3(lm.durgapur[0] * 0.25 + 0.35, 0.23, 0.35),
       new THREE.Vector3(0.28, 0.23, -0.65),
       new THREE.Vector3(0.05, 0.23, -1.65),
       new THREE.Vector3(silX, 0.24, silZ),
@@ -1406,16 +1423,9 @@ export class DioramaStage {
       fiberPulses.push({ mesh: orb, phase: i / 3, speed: 0.32 });
     }
 
-    // 9. Sundarbans / Food: Lush Palm/Mangroves, Embankments, Paddy Terraces & Claude Lanterns
+    // 9. Delta / Food: Lush Palm/Mangroves, Embankments, Paddy Terraces & Claude Lanterns
     const denseMangroves = model.id === 'claude';
-    const sundarSpots: [number, number][] = [
-      [0.25, 2.38],
-      [0.52, 2.26],
-      [0.78, 2.42],
-      [0.45, 2.65],
-      [0.85, 2.15],
-    ];
-    for (const [sx, sz] of sundarSpots) {
+    for (const [sx, sz] of lm.deltaSpots) {
       const cl = buildPalmMangroveCluster(denseMangroves);
       cl.position.set(sx, 0.21, sz);
       cl.rotation.y = sx * 2.2;
@@ -1557,7 +1567,7 @@ export class DioramaStage {
     crisisBadge.visible = false;
     root.add(crisisBadge);
 
-    // 12. Fortified Border Wall precisely along EASTERN_BORDER_XZ (West Bengal-Bangladesh border)
+    // 12. Fortified Border Wall precisely along region border polyline
     const wallGroup = new THREE.Group();
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.28 });
     const searchlights: THREE.Group[] = [];
@@ -1569,9 +1579,10 @@ export class DioramaStage {
       side: THREE.DoubleSide,
     });
 
-    for (let i = 0; i < EASTERN_BORDER_XZ.length - 1; i++) {
-      const [x1, z1] = EASTERN_BORDER_XZ[i];
-      const [x2, z2] = EASTERN_BORDER_XZ[i + 1];
+    const borderPts = this.region.geo.borderPolylineXZ;
+    for (let i = 0; i < borderPts.length - 1; i++) {
+      const [x1, z1] = borderPts[i];
+      const [x2, z2] = borderPts[i + 1];
       const dxB = x2 - x1;
       const dzB = z2 - z1;
       const segLen = Math.hypot(dxB, dzB);

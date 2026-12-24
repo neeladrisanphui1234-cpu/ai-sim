@@ -1,5 +1,6 @@
 import { AlertTriangle, BookOpen, Coins, Factory, Shield, ShieldAlert, Wheat } from 'lucide-react';
-import { CameraFocus, ModelLane, TURN_0_BASELINE } from '../types/episode';
+import { CameraFocus, ModelLane } from '../types/episode';
+import { useRegion } from '../regions/RegionContext';
 
 interface BottomStatStripsProps {
   models: ModelLane[];
@@ -9,12 +10,12 @@ interface BottomStatStripsProps {
   onSelectFocus: (focus: CameraFocus) => void;
 }
 
-const METRICS = [
-  { key: 'econ', label: 'Economy', Icon: Coins },
-  { key: 'food', label: 'Food', Icon: Wheat },
-  { key: 'ind', label: 'Industry', Icon: Factory },
-  { key: 'stab', label: 'Stability', Icon: Shield },
-  { key: 'lit', label: 'Literacy', Icon: BookOpen },
+const METRIC_ICONS = [
+  { key: 'econ', Icon: Coins },
+  { key: 'food', Icon: Wheat },
+  { key: 'ind', Icon: Factory },
+  { key: 'stab', Icon: Shield },
+  { key: 'lit', Icon: BookOpen },
 ] as const;
 
 export function BottomStatStrips({
@@ -24,6 +25,12 @@ export function BottomStatStrips({
   focus,
   onSelectFocus,
 }: BottomStatStripsProps) {
+  const { region } = useRegion();
+  const METRICS = METRIC_ICONS.map((m) => ({
+    ...m,
+    label: region.metricLabels[m.key],
+  }));
+
   return (
     <section
       aria-label="Civilization Metrics"
@@ -32,7 +39,9 @@ export function BottomStatStrips({
       }`}
     >
       {models.map((model) => {
-        const era = isTurnZero ? TURN_0_BASELINE : (model.eras[eraIndex] ?? model.eras[0]);
+        const era = isTurnZero
+          ? region.startingBaseline
+          : (model.eras[eraIndex] ?? model.eras[0]);
         const isReal = model.id === 'real';
         const isCrisis = era.status === 'Crisis';
         const isLowStab = era.stab < 35;
