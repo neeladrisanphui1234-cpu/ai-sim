@@ -112,8 +112,13 @@ export function downloadCompactEventLog(payload: EventLogSessionPayload): void {
   }
 }
 
+export interface DisplayMediaRecorderOptions extends MediaRecorderOptions {
+  preferCurrentTab?: boolean;
+}
+
 export class CanvasVideoRecorder {
   private mediaRecorder: MediaRecorder;
+  private displayStream: MediaStream;
   private combinedStream: MediaStream;
   private chunks: Blob[] = [];
   private startPerfMs: number;
@@ -123,22 +128,75 @@ export class CanvasVideoRecorder {
   private metadata: VideoRecorderMetadata;
   private stopped = false;
 
-  constructor(
-    canvas: HTMLCanvasElement,
+  /**
+   * Captures the current tab (HTML overlays + 3D WebGL canvas + audio) via getDisplayMedia.
+   * Uses `preferCurrentTab: true` when supported so Chrome pre-selects the active app tab.
+   */
+  public static async start(
     audioStream: MediaStream | null,
     metadata: VideoRecorderMetadata,
-  ) {
-    if (typeof canvas.captureStream !== 'function') {
-      throw new Error('Canvas captureStream(60) is not supported in this browser.');
+    onStreamEnded?: () => void,
+  ): Promise<CanvasVideoRecorder> {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+    ) {
+      throw new Error('getDisplayMedia is not supported in this browser.');
     }
     if (typeof MediaRecorder === 'undefined') {
       throw new Error('MediaRecorder is not supported in this browser.');
     }
 
-    const canvasStream = canvas.captureStream(60);
-    const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
-    if (audioStream) {
+    const constraints: DisplayMediaStreamOptions & { preferCurrentTab?: boolean } = {
+      video: {
+        frameRate: 60,
+      },
+      audio: true,
+      preferCurrentTab: true,
+    };
+
+    let displayStream: MediaStream;
+    try {
+      displayStream = await navigator.mediaDevices.getDisplayMedia(constraints);
+    } catch (firstErr) {
+      // Fallback without preferCurrentTab for browsers that reject unknown constraints
+      const fallbackConstraints: DisplayMediaStreamOptions = {
+        video: { frameRate: 60 },
+        audio: true,
+      };
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia(fallbackConstraints);
+      } catch {
+        throw firstErr;
+      }
+    }
+
+    return new CanvasVideoRecorder(displayStream, audioStream, metadata, onStreamEnded);
+  }
+
+  constructor(
+    displayStream: MediaStream,
+    audioStream: MediaStream | null,
+    metadata: VideoRecorderMetadata,
+    onStreamEnded?: () => void,
+  ) {
+    this.displayStream = displayStream;
+    const tracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
+    const displayAudioTracks = displayStream.getAudioTracks();
+    if (displayAudioTracks.length > 0) {
+      displayAudioTracks.forEach((t) => tracks.push(t));
+    } else if (audioStream) {
       audioStream.getAudioTracks().forEach((t) => tracks.push(t));
+    }
+
+    const primaryVideoTrack = displayStream.getVideoTracks()[0];
+    if (primaryVideoTrack && onStreamEnded) {
+      primaryVideoTrack.addEventListener('ended', () => {
+        if (!this.stopped) {
+          onStreamEnded();
+        }
+      });
     }
 
     this.combinedStream = new MediaStream(tracks);
@@ -150,7 +208,7 @@ export class CanvasVideoRecorder {
     this.recordedAtIso = new Date().toISOString();
 
     const options: MediaRecorderOptions = {
-      videoBitsPerSecond: 8_000_000,
+      videoBitsPerSecond: 10_000_000,
     };
     if (this.mimeType) {
       options.mimeType = this.mimeType;
@@ -174,6 +232,13 @@ export class CanvasVideoRecorder {
       this.mediaRecorder.start(250);
     } catch (err) {
       console.warn('[VideoRecorder] Failed to start MediaRecorder:', err);
+      this.displayStream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore track stop failure
+        }
+      });
       throw err;
     }
   }
@@ -211,6 +276,13 @@ export class CanvasVideoRecorder {
 
       await finalizePromise;
 
+      this.displayStream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore track stop failure
+        }
+      });
       this.combinedStream.getVideoTracks().forEach((t) => {
         try {
           t.stop();

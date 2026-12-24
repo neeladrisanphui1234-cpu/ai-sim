@@ -93,20 +93,23 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
             const lx = toX(eraIndex);
             const ly = toY(lastVal);
 
+            const isReal = model.id === 'real';
             return (
               <g key={model.id}>
                 <path
                   d={pathD}
                   fill="none"
                   stroke={model.color}
-                  strokeWidth="2.2"
+                  strokeWidth={isReal ? '2.0' : '2.2'}
+                  strokeDasharray={isReal ? '5 4' : undefined}
+                  strokeOpacity={isReal ? 0.9 : 1}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
                 <circle
                   cx={lx}
                   cy={ly}
-                  r="3.5"
+                  r={isReal ? '3.0' : '3.5'}
                   fill={model.color}
                   stroke="#090d16"
                   strokeWidth="1.5"
@@ -118,22 +121,38 @@ export function RaceSparkline({ eras, models, eraIndex }: RaceSparklineProps) {
       </div>
 
       {/* Right Live Standings */}
-      <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] tabular-nums">
-        {sortedNow.map((s, idx) => (
-          <span key={s.model.id} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span className="text-slate-500">#{idx + 1}</span>
+      <div className="flex items-center gap-2.5 shrink-0 font-mono text-[11px] tabular-nums">
+        {sortedNow.map((s, idx) => {
+          const isReal = s.model.id === 'real';
+          return (
             <span
-              className="w-2 h-2 rounded-sm shrink-0"
-              style={{ backgroundColor: s.model.color }}
-            />
-            <span className="text-slate-200 font-semibold hidden md:inline">
-              {s.model.name}
+              key={s.model.id}
+              className={`inline-flex items-center gap-1 whitespace-nowrap ${
+                isReal ? 'text-stone-300' : ''
+              }`}
+            >
+              <span className="text-slate-500">{isReal ? 'EST' : `#${idx + 1}`}</span>
+              <span
+                className={
+                  isReal
+                    ? 'w-2.5 h-0 border-t-2 border-dashed shrink-0'
+                    : 'w-2 h-2 rounded-sm shrink-0'
+                }
+                style={
+                  isReal
+                    ? { borderColor: s.model.color }
+                    : { backgroundColor: s.model.color }
+                }
+              />
+              <span className="text-slate-200 font-semibold hidden xl:inline">
+                {isReal ? 'Real History (Est.)' : s.model.name}
+              </span>
+              <span className="text-slate-100 font-bold">
+                {s.currentAvg.toFixed(1)}
+              </span>
             </span>
-            <span className="text-slate-100 font-bold">
-              {s.currentAvg.toFixed(1)}
-            </span>
-          </span>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

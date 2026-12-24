@@ -186,6 +186,59 @@ export class OfficesWorld {
       );
       shade.position.set(-0.72, 0.96, 0.45);
       stageGroup.add(shade);
+    } else if (model.id === 'real') {
+      // Muted Stone/Sepia Archival Museum Chamber (Real History Benchmark)
+      scene.background = new THREE.Color(0x1f1d1b);
+      baseHemiIntensity = 0.85;
+      baseKeyIntensity = 1.35;
+      baseAccentIntensity = 2.6;
+      hemiLight = new THREE.HemisphereLight(0xe7e5e4, 0x44403c, baseHemiIntensity);
+      scene.add(hemiLight);
+      const galleryLight = new THREE.PointLight(0xd6d3d1, baseAccentIntensity, 9);
+      galleryLight.position.set(0, 2.2, 0.4);
+      scene.add(galleryLight);
+      accentLight = galleryLight;
+
+      keyLight = new THREE.DirectionalLight(0xf5f5f4, baseKeyIntensity);
+      keyLight.position.set(2, 4, 3);
+      scene.add(keyLight);
+
+      const stoneWallMat = new THREE.MeshStandardMaterial({
+        color: 0x57534e,
+        roughness: 0.9,
+        metalness: 0.04,
+      });
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(5.5, 4, 0.2), stoneWallMat);
+      backWall.position.set(0, 1.8, -1.6);
+      scene.add(backWall);
+
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(6, 6),
+        new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.88 }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      scene.add(floor);
+
+      const colMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85 });
+      for (const cx of [-1.25, 1.25]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.0, 12), colMat);
+        col.position.set(cx, 1.5, -1.32);
+        scene.add(col);
+      }
+
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(2.05, 0.65, 0.72),
+        new THREE.MeshStandardMaterial({ color: 0x44403c, roughness: 0.82 }),
+      );
+      plinth.position.set(0, 0.325, 0.45);
+      stageGroup.add(plinth);
+
+      const trimStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(2.08, 0.04, 0.74),
+        new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.6, metalness: 0.18 }),
+      );
+      trimStrip.position.set(0, 0.65, 0.45);
+      stageGroup.add(trimStrip);
     } else {
       // Dark Steel Command Bunker with Glowing Red V/Shield Wall Accent (Grok)
       scene.background = new THREE.Color(0x0b0d13);
@@ -286,16 +339,20 @@ export class OfficesWorld {
     const safeW = Math.max(3, Math.floor(Number.isFinite(width) ? width : 1280));
     const safeH = Math.max(1, Math.floor(Number.isFinite(height) ? height : 720));
     const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0.016;
-    const subW = Math.max(1, Math.floor(safeW / 3));
+    const panelCount = Math.max(1, this.panels.length);
+    const subW = Math.max(1, Math.floor(safeW / panelCount));
 
     renderer.setScissorTest(true);
     try {
       const hasSpeaker =
-        speakerFocus === 'chatgpt' || speakerFocus === 'claude' || speakerFocus === 'grok';
+        speakerFocus === 'chatgpt' ||
+        speakerFocus === 'claude' ||
+        speakerFocus === 'grok' ||
+        speakerFocus === 'real';
 
       this.panels.forEach((panel, idx) => {
         const vx = idx * subW;
-        const vw = Math.max(1, idx === 2 ? safeW - vx : subW);
+        const vw = Math.max(1, idx === panelCount - 1 ? safeW - vx : subW);
         renderer.setViewport(vx, 0, vw, safeH);
         renderer.setScissor(vx, 0, vw, safeH);
 

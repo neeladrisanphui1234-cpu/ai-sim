@@ -155,24 +155,35 @@ export function ReportCardOverlay({
               </thead>
               <tbody>
                 {ranked.map(({ model, finalEra, avg }, idx) => {
+                  const isReal = model.id === 'real';
                   const animatedAvg = (avg * progress).toFixed(1);
                   return (
                     <tr
                       key={model.id}
-                      className="border-b last:border-b-0 border-[#ece5d7]"
+                      className={`border-b last:border-b-0 border-[#ece5d7] ${
+                        isReal ? 'bg-[#f1ede4]' : ''
+                      }`}
                     >
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-xs font-bold text-[#6b655a] w-5 tabular-nums">
-                            #{idx + 1}
+                          <span className="font-mono text-xs font-bold text-[#6b655a] w-7 tabular-nums">
+                            {isReal ? 'EST' : `#${idx + 1}`}
                           </span>
                           <span
-                            className="w-2.5 h-2.5 rounded-sm shrink-0"
-                            style={{ backgroundColor: model.color }}
+                            className={
+                              isReal
+                                ? 'w-3 h-0 border-t-2 border-dashed shrink-0'
+                                : 'w-2.5 h-2.5 rounded-sm shrink-0'
+                            }
+                            style={
+                              isReal
+                                ? { borderColor: model.color }
+                                : { backgroundColor: model.color }
+                            }
                           />
                           <div>
                             <div className="font-[var(--font-display)] text-sm font-bold text-[#12141a]">
-                              {model.name}
+                              {isReal ? 'Real History (Est.)' : model.name}
                             </div>
                             <div className="text-xs text-[#6b655a]">
                               {model.archetype}
@@ -200,30 +211,48 @@ export function ReportCardOverlay({
             </table>
           </div>
 
-          {/* 2026 Final Verdicts (3-column editorial cards) */}
+          {/* 2026 Final Verdicts (adaptive 3/4-column editorial cards) */}
           <div>
             <h3 className="font-mono text-xs uppercase tracking-[0.16em] text-[#6b655a] mb-3">
               2026 Final Verdict — Regrets &amp; Defining Gambles
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {ranked.map(({ model, avg }, idx) => (
+            <div
+              className={`grid grid-cols-1 gap-4 ${
+                ranked.length >= 4 ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+              }`}
+            >
+              {ranked.map(({ model, avg }, idx) => {
+                const isReal = model.id === 'real';
+                return (
                 <article
                   key={model.id}
-                  className="rounded-xl border border-[#dcd4c6] bg-[#fbf9f4] p-5 flex flex-col justify-between"
+                  className={`rounded-xl border p-5 flex flex-col justify-between ${
+                    isReal
+                      ? 'border-stone-400 border-dashed bg-[#f3efe6]'
+                      : 'border-[#dcd4c6] bg-[#fbf9f4]'
+                  }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[#e8e1d3]">
                       <div className="flex items-center gap-2">
                         <span
-                          className="w-2.5 h-2.5 rounded-sm"
-                          style={{ backgroundColor: model.color }}
+                          className={
+                            isReal
+                              ? 'w-3 h-0 border-t-2 border-dashed'
+                              : 'w-2.5 h-2.5 rounded-sm'
+                          }
+                          style={
+                            isReal
+                              ? { borderColor: model.color }
+                              : { backgroundColor: model.color }
+                          }
                         />
                         <span className="font-[var(--font-display)] text-base font-bold text-[#12141a]">
-                          {model.name}
+                          {isReal ? 'Real History (Est.)' : model.name}
                         </span>
                       </div>
                       <span className="font-mono text-xs font-bold text-[#57534e] tabular-nums">
-                        #{idx + 1} · {avg.toFixed(1)}
+                        {isReal ? 'EST' : `#${idx + 1}`} · {avg.toFixed(1)}
                       </span>
                     </div>
 
@@ -235,7 +264,7 @@ export function ReportCardOverlay({
                   <div className="space-y-3 pt-3 border-t border-[#e8e1d3]">
                     <div>
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#991b1b] font-semibold mb-0.5">
-                        Biggest Regret
+                        {isReal ? 'Key Bottleneck' : 'Biggest Regret'}
                       </div>
                       <p className="text-xs text-[#3f3f46] leading-relaxed">
                         {model.verdict.regret}
@@ -243,7 +272,7 @@ export function ReportCardOverlay({
                     </div>
                     <div>
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#0f766e] font-semibold mb-0.5">
-                        Boldest Move
+                        {isReal ? 'Defining Reform' : 'Boldest Move'}
                       </div>
                       <p className="text-xs text-[#3f3f46] leading-relaxed">
                         {model.verdict.boldest}
@@ -251,7 +280,8 @@ export function ReportCardOverlay({
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1103,10 +1103,8 @@ function AppInner() {
   }, []);
 
   const handleStartRecordVideo = useCallback(
-    (target: RecordModeTarget) => {
+    async (target: RecordModeTarget) => {
       soundRef.current?.unlock();
-      const canvas = canvasHostRef.current?.querySelector('canvas');
-      if (!canvas) return;
       if (target === 'script' && storyShots.length === 0) return;
 
       if (recorderRef.current) {
@@ -1115,11 +1113,18 @@ function AppInner() {
 
       try {
         const audioStream = soundRef.current?.getRecordingAudioStream() ?? null;
-        const recorder = new CanvasVideoRecorder(canvas, audioStream, {
-          episodeTitle: episode.episodeTitle,
-          recordTarget: target,
-          voiceoverFile: voiceoverFileName,
-        });
+        const recorder = await CanvasVideoRecorder.start(
+          audioStream,
+          {
+            episodeTitle: episode.episodeTitle,
+            recordTarget: target,
+            voiceoverFile: voiceoverFileName,
+          },
+          () => {
+            // Browser native "Stop sharing" clicked -> cleanly stop & restore full UI
+            handleStopRecordVideo();
+          },
+        );
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
         setCleanRecordMode(true);
@@ -1150,8 +1155,9 @@ function AppInner() {
           enterMovieStep(0, eraIndex);
         }
       } catch (err) {
-        console.warn('[RecordVideo] Failed to start recording:', err);
+        console.warn('[RecordVideo] Recording cancelled or unavailable:', err);
         recorderRef.current = null;
+        setCleanRecordMode(false);
         setRecordingTarget(null);
         shotSessionRef.current = null;
       }
@@ -1162,6 +1168,7 @@ function AppInner() {
       eraIndex,
       storyShots.length,
       stopVideoRecording,
+      handleStopRecordVideo,
       beginShotSession,
       enterMovieStep,
     ],
@@ -1341,6 +1348,8 @@ function AppInner() {
         setFocus(episode.models[1].id);
       } else if (key === '3' && overlay === 'none' && episode.models[2]) {
         setFocus(episode.models[2].id);
+      } else if (key === '4' && overlay === 'none' && episode.models[3]) {
+        setFocus(episode.models[3].id);
       }
     };
 
@@ -1552,9 +1561,14 @@ function AppInner() {
 
         {/* Split-Screen Close-Up Mode Overlay Frames (Map Mode) */}
         {stageMode === 'map' && focus === 'split' && (
-          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3">
+          <div
+            className={`pointer-events-none absolute inset-0 z-10 grid ${
+              episode.models.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'
+            }`}
+          >
             {episode.models.map((m) => {
               const mEra = m.eras[eraIndex] ?? m.eras[0];
+              if (!mEra) return null;
               return (
                 <div
                   key={m.id}
@@ -1574,7 +1588,7 @@ function AppInner() {
                         · {m.archetype}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300 mt-0.5 truncate max-w-[260px]">
+                    <div className="text-[11px] text-slate-300 mt-0.5 truncate max-w-[220px]">
                       {mEra.map}
                     </div>
                   </div>
@@ -1593,18 +1607,36 @@ function AppInner() {
                 style={{ backgroundColor: focusedModel.color }}
               />
               <span>
-                {focusedModel.name} · {currentEraLabel}
+                {focusedModel.id === 'real' ? 'Real History (Est.)' : focusedModel.name} · {currentEraLabel}
               </span>
             </div>
             <p className="text-xs text-slate-200 mt-0.5">{focusedEra.map}</p>
           </div>
         )}
 
+        {/* Subtle Archival Sepia Tone Overlay when viewing Real History in ground scenes */}
+        {isGroundCutscene && streetModel?.id === 'real' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[5] bg-[#78716c]/18 mix-blend-color"
+          />
+        )}
+
         {/* Ground Cutscene HUD (Street / Port / Factory / Delta) */}
         {isGroundCutscene && streetModel && streetEra && (
           <div className="absolute top-4 left-5 right-5 z-10 flex items-start justify-between gap-4 pointer-events-none">
-            <div className="rounded-lg border border-slate-700/80 bg-[#0b101c]/92 px-4 py-2.5 max-w-lg">
-              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-amber-300">
+            <div
+              className={`rounded-lg border px-4 py-2.5 max-w-lg ${
+                streetModel.id === 'real'
+                  ? 'border-stone-500/70 bg-[#171512]/92'
+                  : 'border-slate-700/80 bg-[#0b101c]/92'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider ${
+                  streetModel.id === 'real' ? 'text-stone-300' : 'text-amber-300'
+                }`}
+              >
                 <span
                   className="w-2 h-2 rounded-sm"
                   style={{ backgroundColor: streetModel.color }}
@@ -1617,7 +1649,7 @@ function AppInner() {
                       : stageMode === 'delta'
                         ? 'Sundarbans & Rice Delta'
                         : 'Street Level'}{' '}
-                  · {streetModel.name} · {currentEraLabel}
+                  · {streetModel.id === 'real' ? 'Real History (Est.)' : streetModel.name} · {currentEraLabel}
                 </span>
                 {stageMode !== 'street' && (
                   <span className="ml-1 rounded bg-amber-400/15 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
@@ -1628,7 +1660,11 @@ function AppInner() {
               <div className="text-sm font-bold text-white mt-0.5">
                 {streetEra.decision}
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">{streetEra.map}</p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                {streetModel.id === 'real'
+                  ? `${streetEra.map} — Historical benchmark (relative est.)`
+                  : streetEra.map}
+              </p>
             </div>
 
             {!cleanRecordMode && (
@@ -1675,17 +1711,26 @@ function AppInner() {
           </div>
         )}
 
-        {/* Offices / Debate Mode 3-Panel Leader Rooms + Movie-Style Subtitles + Speaker Focus */}
+        {/* Offices / Debate Mode 3 or 4-Panel Leader Rooms + Movie-Style Subtitles + Speaker Focus */}
         {stageMode === 'offices' && (
-          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3">
+          <div
+            className={`pointer-events-none absolute inset-0 z-10 grid ${
+              episode.models.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'
+            }`}
+          >
             {episode.models.map((m) => {
               const era = m.eras[eraIndex] ?? m.eras[0];
+              if (!era) return null;
               const fullLine = m.debateLines?.[eraIndex] ?? era.quote;
               const revealed = fullLine.slice(0, officeTypedChars);
               const typing = officeTypedChars < fullLine.length;
               const hasSpeakerFocus =
-                focus === 'chatgpt' || focus === 'claude' || focus === 'grok';
+                focus === 'chatgpt' ||
+                focus === 'claude' ||
+                focus === 'grok' ||
+                focus === 'real';
               const isSpeaker = !hasSpeakerFocus || focus === m.id;
+              const isReal = m.id === 'real';
 
               return (
                 <div
@@ -1694,56 +1739,60 @@ function AppInner() {
                     if (cleanRecordMode) return;
                     setFocus((prev) => (prev === m.id ? 'all' : m.id));
                   }}
-                  className={`relative h-full border-x-2 flex flex-col justify-between p-4 transition-opacity duration-300 ${
+                  className={`relative h-full border-x-2 flex flex-col justify-between p-3.5 transition-opacity duration-300 ${
                     cleanRecordMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
                   } ${isSpeaker ? 'opacity-100' : 'opacity-45'}`}
                   style={{ borderColor: m.color }}
                 >
                   {/* Top Office Nameplate */}
                   <div
-                    className={`self-start rounded-md bg-[#0a0e18]/92 border px-3 py-1.5 transition-all ${
+                    className={`self-start rounded-md border px-2.5 py-1 transition-all ${
+                      isReal ? 'bg-[#1a1816]/92' : 'bg-[#0a0e18]/92'
+                    } ${
                       hasSpeakerFocus && isSpeaker
                         ? 'border-amber-300/80 shadow-lg'
                         : 'border-slate-700/80'
                     }`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span
-                        className="w-2.5 h-2.5 rounded-sm"
+                        className="w-2 h-2 rounded-sm shrink-0"
                         style={{ backgroundColor: m.color }}
                       />
-                      <span className="font-[var(--font-display)] text-xs font-bold text-white">
-                        {m.name}
+                      <span className="font-[var(--font-display)] text-xs font-bold text-white truncate">
+                        {isReal ? 'Real History (Est.)' : m.name}
                       </span>
-                      <span className="text-[11px] text-slate-400">
-                        · {m.archetype}
+                      <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
+                        · {isReal ? 'Benchmark' : m.archetype}
                       </span>
                       {hasSpeakerFocus && isSpeaker && (
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 ml-1">
-                          SPEAKING
+                        <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300 ml-0.5">
+                          {isReal ? 'ARCHIVE' : 'SPEAKING'}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Movie-Style Dialogue Subtitle Card */}
+                  {/* Sleek Compact Dialogue Subtitle Card */}
                   <div
-                    className={`rounded-xl bg-[#080b14]/94 border px-4 py-3 shadow-2xl transition-all ${
+                    className={`rounded-lg backdrop-blur-md border px-3 py-2 shadow-xl transition-all mb-8 ${
+                      isReal ? 'bg-[#161411]/82' : 'bg-[#080b14]/82'
+                    } ${
                       hasSpeakerFocus && isSpeaker
                         ? 'border-amber-400/70'
-                        : 'border-slate-700/90'
+                        : 'border-slate-700/75'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="flex items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-0.5">
                       <span style={{ color: m.color }}>
                         {m.name} · {currentEraLabel}
                       </span>
-                      <span>{era.decision}</span>
+                      <span className="truncate">{era.decision}</span>
                     </div>
-                    <blockquote className="text-xs md:text-sm font-medium leading-relaxed text-slate-50 min-h-[44px]">
+                    <blockquote className="text-[11px] md:text-xs font-medium leading-snug text-slate-50 min-h-[34px]">
                       &ldquo;{revealed}
                       {typing && (
-                        <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-amber-400 align-middle" />
+                        <span className="inline-block w-1 h-3 ml-0.5 bg-amber-400 align-middle" />
                       )}
                       {!typing && <>&rdquo;</>}
                     </blockquote>
@@ -1767,14 +1816,14 @@ function AppInner() {
           />
         )}
 
-        {/* Story Script Documentary Caption Bar */}
+        {/* Compact Translucent Lower-Third Subtitle Pill (never blocks Offices dialogue or center action) */}
         {scriptPlaying && scriptCaption && overlay === 'none' && (
           <div
-            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 max-w-2xl w-[90%] rounded-xl border border-emerald-500/45 bg-[#080c16]/95 px-5 py-2.5 text-center shadow-2xl transition-all ${
-              activeChart ? 'top-4' : 'bottom-12'
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 max-w-xl w-fit max-w-[82%] rounded-full border border-white/15 bg-[#080c16]/72 backdrop-blur-md px-4 py-1.5 text-center shadow-lg transition-all ${
+              activeChart ? 'top-3' : 'bottom-2.5'
             }`}
           >
-            <p className="text-xs md:text-sm font-medium text-slate-100 leading-snug">
+            <p className="text-[11px] md:text-xs font-medium text-slate-100/95 leading-snug truncate">
               {scriptCaption}
             </p>
           </div>

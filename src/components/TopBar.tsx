@@ -169,9 +169,9 @@ export function TopBar({
       {/* Hidden in Clean Record Mode (H) for spotless 16:9 OBS recording */}
       {!cleanRecordMode && (
         <>
-          {/* Center: 3 Slabs | Shared World Toggle + Preset + Cutscenes + Movie/Script + Playback */}
+          {/* Center: 4 Slabs | Shared World Toggle + Preset + Cutscenes + Movie/Script + Playback */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Primary V1 / V2 Board Switch: 3 Slabs | Shared World (W) */}
+            {/* Primary V1 / V2 Board Switch: 4 Slabs | Shared World (W) */}
             <div
               role="group"
               aria-label="Board Mode"
@@ -180,7 +180,7 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => onSelectStageMode('map')}
-                title="3 Parallel AI Slabs (0/1/2/3)"
+                title="4 Parallel Slabs incl. Real History Benchmark (0/1/2/3/4)"
                 className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   stageMode === 'map'
                     ? 'bg-slate-700 text-white'
@@ -188,7 +188,7 @@ export function TopBar({
                 }`}
               >
                 <MapIcon className="w-3.5 h-3.5" />
-                <span>3 Slabs</span>
+                <span>4 Slabs</span>
               </button>
               <button
                 type="button"

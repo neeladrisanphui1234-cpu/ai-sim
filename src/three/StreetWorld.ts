@@ -1085,30 +1085,44 @@ export class StreetWorld {
     this.facadeTextures = [];
 
     const accentHex =
-      modelId === 'chatgpt' ? 0x38bdf8 : modelId === 'claude' ? 0xf59e0b : 0xef4444;
+      modelId === 'chatgpt'
+        ? 0x38bdf8
+        : modelId === 'claude'
+          ? 0xf59e0b
+          : modelId === 'real'
+            ? 0xa8a29e
+            : 0xef4444;
     this.accentLight.color.setHex(accentHex);
 
     const isColonial = eraIndex <= 1;
     const isMidIndustrial = eraIndex >= 2 && eraIndex <= 4;
 
-    const wallHex = isColonial
-      ? '#b38968'
-      : isMidIndustrial
-        ? modelId === 'grok'
-          ? '#272c36'
-          : '#475569'
-        : modelId === 'chatgpt'
-          ? '#1e3a5f'
-          : modelId === 'claude'
-            ? '#3b4a3e'
-            : '#222630';
-    const litHex = isColonial
-      ? '#fde68a'
-      : modelId === 'chatgpt'
-        ? '#7dd3fc'
-        : modelId === 'claude'
-          ? '#fcd34d'
-          : '#fca5a5';
+    const wallHex =
+      modelId === 'real'
+        ? isColonial
+          ? '#a89882'
+          : '#78716c'
+        : isColonial
+          ? '#b38968'
+          : isMidIndustrial
+            ? modelId === 'grok'
+              ? '#272c36'
+              : '#475569'
+            : modelId === 'chatgpt'
+              ? '#1e3a5f'
+              : modelId === 'claude'
+                ? '#3b4a3e'
+                : '#222630';
+    const litHex =
+      modelId === 'real'
+        ? '#e7e5e4'
+        : isColonial
+          ? '#fde68a'
+          : modelId === 'chatgpt'
+            ? '#7dd3fc'
+            : modelId === 'claude'
+              ? '#fcd34d'
+              : '#fca5a5';
 
     const facadeTexA = createWindowFacadeTexture(wallHex, litHex, !isColonial && !isMidIndustrial);
     const facadeTexB = createWindowFacadeTexture(
@@ -1337,14 +1351,12 @@ export class StreetWorld {
       });
     }
 
-    const shakeX = isCrisis ? Math.sin(elapsed * 30) * 0.032 : 0;
-    const shakeY = isCrisis ? Math.cos(elapsed * 26) * 0.022 : 0;
     this.camera.position.set(
-      2.1 + Math.sin(elapsed * 0.34) * 0.45 + shakeX,
-      2.45 + Math.cos(elapsed * 0.26) * 0.12 + shakeY,
+      2.1 + Math.sin(elapsed * 0.34) * 0.45,
+      2.45 + Math.cos(elapsed * 0.26) * 0.12,
       10.8 + Math.sin(elapsed * 0.2) * 0.65,
     );
-    this.camera.lookAt(-0.2 + shakeX * 0.5, 1.38, -3.5);
+    this.camera.lookAt(-0.2, 1.38, -3.5);
   }
 
   public dispose(): void {

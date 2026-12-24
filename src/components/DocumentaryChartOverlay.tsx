@@ -364,13 +364,15 @@ export function DocumentaryChartOverlay({
                   .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
                   .join(' ');
                 const last = pts[pts.length - 1];
+                const isReal = m.id === 'real';
                 return (
                   <g key={m.id}>
                     <path
                       d={d}
                       fill="none"
                       stroke={m.color}
-                      strokeWidth="2.6"
+                      strokeWidth={isReal ? '2.2' : '2.6'}
+                      strokeDasharray={isReal ? '6 4' : undefined}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
@@ -379,7 +381,7 @@ export function DocumentaryChartOverlay({
                         <circle
                           cx={last.x}
                           cy={last.y}
-                          r="4.5"
+                          r={isReal ? '3.8' : '4.5'}
                           fill={m.color}
                           stroke="#0b101c"
                           strokeWidth="1.5"
@@ -392,7 +394,7 @@ export function DocumentaryChartOverlay({
                           fontWeight="bold"
                           fontFamily="monospace"
                         >
-                          {m.name} {last.avg.toFixed(1)}
+                          {isReal ? 'Real History (Est.)' : m.name} {last.avg.toFixed(1)}
                         </text>
                       </>
                     )}

@@ -235,6 +235,11 @@ function createTerrainTexture(modelId: string, maxAniso: number): THREE.CanvasTe
     grad.addColorStop(0, '#739337');
     grad.addColorStop(0.55, '#557834');
     grad.addColorStop(1, '#395a2b');
+  } else if (modelId === 'real') {
+    // Muted stone / archival sepia slate terrain (Real History Benchmark)
+    grad.addColorStop(0, '#78716c');
+    grad.addColorStop(0.55, '#57534e');
+    grad.addColorStop(1, '#44403c');
   } else {
     // Darker smoky industrial slate terrain (Grok)
     grad.addColorStop(0, '#3a424d');
@@ -249,13 +254,17 @@ function createTerrainTexture(modelId: string, maxAniso: number): THREE.CanvasTe
     const y = Math.random() * 512;
     const r = 16 + Math.random() * 38;
     ctx.fillStyle =
-      modelId === 'grok'
+      modelId === 'real'
         ? i % 2 === 0
-          ? 'rgba(148, 163, 184, 0.08)'
-          : 'rgba(15, 23, 42, 0.14)'
-        : i % 2 === 0
-          ? 'rgba(190, 242, 100, 0.12)'
-          : 'rgba(15, 45, 28, 0.14)';
+          ? 'rgba(214, 211, 209, 0.08)'
+          : 'rgba(28, 25, 23, 0.14)'
+        : modelId === 'grok'
+          ? i % 2 === 0
+            ? 'rgba(148, 163, 184, 0.08)'
+            : 'rgba(15, 23, 42, 0.14)'
+          : i % 2 === 0
+            ? 'rgba(190, 242, 100, 0.12)'
+            : 'rgba(15, 45, 28, 0.14)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -922,8 +931,9 @@ export class DioramaStage {
     this.bangladeshLabelTex = createBangladeshLabelTexture();
     this.disposableTextures.push(shadowTex, this.bangladeshLabelTex);
 
-    const spacing = 6.9;
-    const startX = -((models.length - 1) * spacing) / 2 - 0.35;
+    const isFour = models.length >= 4;
+    const spacing = isFour ? 7.65 : 6.9;
+    const startX = -((models.length - 1) * spacing) / 2 - 0.15;
 
     models.forEach((model, idx) => {
       const xPos = startX + idx * spacing;
@@ -942,6 +952,55 @@ export class DioramaStage {
       this.slabs.push(ctrl);
       this.scene.add(ctrl.root);
     });
+
+    // Compute exact overview camera framing from Box3 across all slabs so nothing clips in 16:9
+    this.updateHeroOverviewCamera();
+  }
+
+  private heroCamPos = new THREE.Vector3(0, 7.6, 13.8);
+  private heroCamTarget = new THREE.Vector3(0.22, 0.25, 0.05);
+
+  private updateHeroOverviewCamera(): void {
+    if (this.slabs.length === 0) return;
+    const box = new THREE.Box3();
+    for (const slab of this.slabs) {
+      slab.root.updateMatrixWorld(true);
+      box.expandByObject(slab.root);
+    }
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const aspect = Math.max(1.2, this.camera.aspect || 16 / 9);
+    const vFov = THREE.MathUtils.degToRad(this.camera.fov);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+
+    const padW = size.x * (this.slabs.length >= 4 ? 1.07 : 1.02);
+    const padH = size.z * 1.15;
+    const distH = (padW / 2) / Math.tan(hFov / 2);
+    const distV = (padH / 2) / Math.tan(vFov / 2);
+    const dist = Math.max(13.2, Math.min(27.5, Math.max(distH, distV)));
+
+    const elevAngle = THREE.MathUtils.degToRad(this.slabs.length >= 4 ? 30 : 28);
+    this.heroCamTarget.set(center.x + 0.05, 0.25, center.z + 0.1);
+    this.heroCamPos.set(
+      center.x + 0.05,
+      Math.max(7.6, Math.sin(elevAngle) * dist),
+      Math.max(13.8, Math.cos(elevAngle) * dist),
+    );
+    this.controls.maxDistance = Math.max(26, dist + 10);
+
+    if (this.focus === 'all' || this.focus === 'split') {
+      this.camPosCurrent.copy(this.heroCamPos);
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camPosStart.copy(this.heroCamPos);
+      this.camTargetCurrent.copy(this.heroCamTarget);
+      this.camTargetTarget.copy(this.heroCamTarget);
+      this.camTargetStart.copy(this.heroCamTarget);
+      this.camera.position.copy(this.heroCamPos);
+      this.controls.target.copy(this.heroCamTarget);
+    }
   }
 
   private createSingleSlab(
@@ -984,13 +1043,70 @@ export class DioramaStage {
     plinthGeo.rotateX(-Math.PI / 2);
     const plinthMesh = new THREE.Mesh(
       plinthGeo,
-      new THREE.MeshStandardMaterial({ color: 0x131824, roughness: 0.52, metalness: 0.42 }),
+      new THREE.MeshStandardMaterial({
+        color: model.id === 'real' ? 0x57534e : 0x131824,
+        roughness: model.id === 'real' ? 0.88 : 0.52,
+        metalness: model.id === 'real' ? 0.08 : 0.42,
+      }),
     );
     plinthMesh.position.y = -0.34;
     plinthMesh.castShadow = true;
     plinthMesh.receiveShadow = true;
     plinthMesh.userData.slabId = model.id;
     root.add(plinthMesh);
+
+    if (model.id === 'real') {
+      // Museum-style stone pedestal beneath Real History benchmark slab
+      const museumBase = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.22, 6.2),
+        new THREE.MeshStandardMaterial({
+          color: 0x44403c,
+          roughness: 0.9,
+          metalness: 0.05,
+        }),
+      );
+      museumBase.position.set(0.25, -0.46, 0.05);
+      museumBase.receiveShadow = true;
+      museumBase.userData.slabId = model.id;
+      root.add(museumBase);
+
+      const trimBorder = new THREE.Mesh(
+        new THREE.BoxGeometry(5.72, 0.05, 6.32),
+        new THREE.MeshStandardMaterial({
+          color: 0xa8a29e,
+          roughness: 0.72,
+          metalness: 0.14,
+        }),
+      );
+      trimBorder.position.set(0.25, -0.36, 0.05);
+      root.add(trimBorder);
+
+      // "BENCHMARK (EST.)" museum plaque
+      const pCanvas = document.createElement('canvas');
+      pCanvas.width = 512;
+      pCanvas.height = 96;
+      const pCtx = pCanvas.getContext('2d')!;
+      pCtx.fillStyle = '#292524';
+      pCtx.fillRect(0, 0, 512, 96);
+      pCtx.strokeStyle = '#a8a29e';
+      pCtx.lineWidth = 6;
+      pCtx.strokeRect(4, 4, 504, 88);
+      pCtx.fillStyle = '#e7e5e4';
+      pCtx.font = 'bold 34px "JetBrains Mono", monospace';
+      pCtx.textAlign = 'center';
+      pCtx.textBaseline = 'middle';
+      pCtx.fillText('BENCHMARK (EST.)', 256, 48);
+      const pTex = new THREE.CanvasTexture(pCanvas);
+      pTex.colorSpace = THREE.SRGBColorSpace;
+      this.disposableTextures.push(pTex);
+      const plaque = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.5, 0.46),
+        new THREE.MeshBasicMaterial({ map: pTex, transparent: true }),
+      );
+      plaque.rotation.x = -Math.PI / 5;
+      plaque.position.set(0.25, -0.18, 3.35);
+      root.add(plaque);
+    }
 
     const strataGeo = new THREE.ExtrudeGeometry(wbShape, {
       depth: 0.075,
@@ -1263,7 +1379,14 @@ export class DioramaStage {
       new THREE.Vector3(0.05, 0.23, -1.65),
       new THREE.Vector3(silX, 0.24, silZ),
     ]);
-    const fiberColor = model.id === 'chatgpt' ? 0x38bdf8 : model.id === 'claude' ? 0xf59e0b : 0xef4444;
+    const fiberColor =
+      model.id === 'chatgpt'
+        ? 0x38bdf8
+        : model.id === 'claude'
+          ? 0xf59e0b
+          : model.id === 'real'
+            ? 0x94a3b8
+            : 0xef4444;
     const fiberRouteMat = new THREE.MeshStandardMaterial({
       color: fiberColor,
       emissive: fiberColor,
@@ -1813,7 +1936,12 @@ export class DioramaStage {
     this.focus = safeFocus;
     this.userControlling = false;
 
-    if (safeFocus === 'chatgpt' || safeFocus === 'claude' || safeFocus === 'grok') {
+    if (
+      safeFocus === 'chatgpt' ||
+      safeFocus === 'claude' ||
+      safeFocus === 'grok' ||
+      safeFocus === 'real'
+    ) {
       this.streetModelId = safeFocus;
       const m = this.currentModels.find((x) => x.id === safeFocus);
       if (m) {
@@ -1834,8 +1962,8 @@ export class DioramaStage {
     this.camTransitionT = 0;
 
     if (safeFocus === 'all' || safeFocus === 'split') {
-      this.camPosTarget.set(0, 7.6, 13.8);
-      this.camTargetTarget.set(0.22, 0.25, 0.05);
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
       return;
     }
 
@@ -1845,8 +1973,8 @@ export class DioramaStage {
       this.camPosTarget.set(x + 1.15, 5.2, 7.6);
       this.camTargetTarget.set(x + 0.1, 0.45, 0.15);
     } else {
-      this.camPosTarget.set(0, 7.6, 13.8);
-      this.camTargetTarget.set(0.22, 0.25, 0.05);
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
     }
   }
 
@@ -1856,9 +1984,12 @@ export class DioramaStage {
     }
     const springFactor = easeOutBack(ctrl.springTimer);
 
-    // Active Speaker Lift & Spotlight Dimming (lift + ~1.06x scale on active speaker, gently dim other two)
+    // Active Speaker Lift & Spotlight Dimming (lift + ~1.06x scale on active speaker, gently dim others)
     const activeSpeaker =
-      this.focus === 'chatgpt' || this.focus === 'claude' || this.focus === 'grok'
+      this.focus === 'chatgpt' ||
+      this.focus === 'claude' ||
+      this.focus === 'grok' ||
+      this.focus === 'real'
         ? this.focus
         : null;
     const activeSpotlight = this.spotlightOverride ?? activeSpeaker;
@@ -2287,32 +2418,29 @@ export class DioramaStage {
     }
 
     // Map Mode (Split-Screen or Full)
-    if (this.focus === 'split' && this.slabs.length === 3) {
-      const subW = Math.floor(width / 3);
+    if (this.focus === 'split' && this.slabs.length >= 3) {
+      const slabCount = this.slabs.length;
+      const subW = Math.floor(width / slabCount);
       this.renderer.setScissorTest(true);
       this.splitCamera.aspect = subW / height;
       this.splitCamera.updateProjectionMatrix();
 
       this.slabs.forEach((slab, idx) => {
         const vx = idx * subW;
-        const vw = idx === 2 ? width - vx : subW;
+        const vw = idx === slabCount - 1 ? width - vx : subW;
         this.renderer.setViewport(vx, 0, vw, height);
         this.renderer.setScissor(vx, 0, vw, height);
 
         const sx = Number.isFinite(slab.root.position.x) ? slab.root.position.x : 0;
         const sy = Number.isFinite(slab.root.position.y) ? slab.root.position.y : 0;
-        const shake =
-          slab.curCrisis > 0.25 || slab.curStab < 35
-            ? Math.sin(elapsed * 28 + idx) * 0.025
-            : 0;
-        const breath = Math.sin(elapsed * 0.55 + idx * 1.4) * 0.09;
+        const breath = Math.sin(elapsed * 0.55 + idx * 1.4) * 0.08;
 
         this.splitCamera.position.set(
-          sx + 0.95 + breath + shake,
-          6.15 + sy + Math.cos(elapsed * 0.4 + idx) * 0.05,
-          8.15,
+          sx + 0.95 + breath,
+          6.15 + sy + Math.cos(elapsed * 0.4 + idx) * 0.04,
+          slabCount >= 4 ? 9.4 : 8.15,
         );
-        this.splitCamera.lookAt(sx + 0.05 + shake, 0.35 + sy * 0.5, 0.12);
+        this.splitCamera.lookAt(sx + 0.05, 0.35 + sy * 0.5, 0.12);
         this.renderer.render(this.scene, this.splitCamera);
       });
 
@@ -2324,15 +2452,10 @@ export class DioramaStage {
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, width, height);
 
-    if (anyCrisis && !this.userControlling) {
-      const shakeX = Math.sin(elapsed * 32) * 0.02;
-      const shakeY = Math.cos(elapsed * 27) * 0.014;
-      this.camera.position.set(
-        this.camPosCurrent.x + shakeX,
-        this.camPosCurrent.y + shakeY,
-        this.camPosCurrent.z,
-      );
+    if (!this.userControlling) {
+      this.camera.position.copy(this.camPosCurrent);
     }
+    void anyCrisis;
     this.renderer.render(this.scene, this.camera);
   }
 

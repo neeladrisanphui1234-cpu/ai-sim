@@ -318,7 +318,16 @@ function normalizeShotFocus(
     if (k === 'chatgpt' || k === 'gpt' || k === 'openai' || k === 'blue') return 'chatgpt';
     if (k === 'claude' || k === 'anthropic' || k === 'amber') return 'claude';
     if (k === 'grok' || k === 'xai' || k === 'red') return 'grok';
-    if (k === 'split' || k === 'splitscreen' || k === 'compare' || k === 'trio') return 'split';
+    if (
+      k === 'real' ||
+      k === 'realhistory' ||
+      k === 'history' ||
+      k === 'historical' ||
+      k === 'benchmark'
+    ) {
+      return 'real';
+    }
+    if (k === 'split' || k === 'splitscreen' || k === 'compare' || k === 'trio' || k === 'quad') return 'split';
     if (
       k === 'all' ||
       k === 'wide' ||
@@ -474,7 +483,7 @@ export type StageMode =
   | 'factory'
   | 'delta'
   | 'offices';
-export type CameraFocus = 'all' | 'split' | 'chatgpt' | 'claude' | 'grok' | string;
+export type CameraFocus = 'all' | 'split' | 'chatgpt' | 'claude' | 'grok' | 'real' | string;
 
 export type OverlayType =
   | 'none'
@@ -590,8 +599,8 @@ export function validateEpisodeData(
   ) {
     return { ok: false, error: 'Missing or invalid "eras" array of strings.' };
   }
-  if (!Array.isArray(obj.models) || obj.models.length !== 3) {
-    return { ok: false, error: '"models" must be an array of exactly 3 model lanes.' };
+  if (!Array.isArray(obj.models) || obj.models.length < 3 || obj.models.length > 4) {
+    return { ok: false, error: '"models" must be an array of 3 or 4 model lanes.' };
   }
 
   for (let i = 0; i < obj.models.length; i++) {

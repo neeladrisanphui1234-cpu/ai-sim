@@ -255,6 +255,41 @@ export function buildLeaderFigure(
     haloGroup.add(ring1, ring2);
     leaderGroup.add(haloGroup);
     halo = haloGroup;
+  } else if (id === 'real') {
+    // Muted Stone/Sepia Archival Monument (Real History Benchmark)
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xa8a29e,
+      roughness: 0.86,
+      metalness: 0.08,
+    });
+    const darkStoneMat = new THREE.MeshStandardMaterial({
+      color: 0x57534e,
+      roughness: 0.9,
+      metalness: 0.06,
+    });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.34), darkStoneMat);
+    plinth.position.y = 0.07;
+    plinth.castShadow = true;
+    leaderGroup.add(plinth);
+
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.56, 8), stoneMat);
+    pillar.position.y = 0.42;
+    pillar.castShadow = true;
+    leaderGroup.add(pillar);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.07, 8), darkStoneMat);
+    cap.position.y = 0.72;
+    leaderGroup.add(cap);
+
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), coreMat);
+    orb.position.y = 0.88;
+    leaderGroup.add(orb);
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 24), stoneMat);
+    ring.rotation.x = Math.PI / 2.2;
+    ring.position.y = 0.86;
+    leaderGroup.add(ring);
+    halo = ring;
   } else {
     // Red Armored Citadel-Warden
     const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.22), bodyDarkMat);
