@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(circle at 50% 42%, #171e2c 0%, #0d111a 78%);
+    font-family: var(--font-sans);
+  }
+}
+
+.studio-backdrop {
+  background: radial-gradient(ellipse 75% 65% at 50% 44%, #171e2c 0%, #0d111a 82%);
+}
+
+/* Tear-off calendar page flip animation */
+@keyframes eraFlipIn {
+  0% {
+    transform: perspective(520px) rotateX(-72deg);
+    opacity: 0.35;
+  }
+  58% {
+    transform: perspective(520px) rotateX(9deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(520px) rotateX(0deg);
+    opacity: 1;
+  }
+}
+
+.era-flip-animate {
+  animation: eraFlipIn 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: 50% 0%;
+}
+
+/* Subtle modal entrance */
+@keyframes modalFadeSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-enter {
+  animation: modalFadeSlide 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Custom sleek scrollbar inside modals */
+.doc-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.doc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.doc-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 3px;
+}
+.doc-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Vintage Newspaper Slam animation (0.0s - 0.58s crisp drop) */
+@keyframes newspaperSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.15) rotate(-18deg) translateY(-56px);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(0.98) rotate(1deg) translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-1.1deg) translateY(0);
+  }
+}
+
+.newspaper-slam {
+  animation: newspaperSlam 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Red-marker underline/circle stroke draw */
+@keyframes markerDraw {
+  from {
+    stroke-dashoffset: 680;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.marker-draw {
+  stroke-dasharray: 680;
+  stroke-dashoffset: 680;
+  animation: markerDraw 650ms 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Crisis Hit Shatter Micro-Shake */
+@keyframes crisisShatterShake {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  15% { transform: translate(-5px, 3px) rotate(-0.8deg); }
+  30% { transform: translate(5px, -3px) rotate(0.8deg); }
+  45% { transform: translate(-4px, -2px) rotate(-0.5deg); }
+  60% { transform: translate(3px, 2px) rotate(0.4deg); }
+  75% { transform: translate(-2px, 1px) rotate(0deg); }
+}
+
+.crisis-shatter {
+  animation: crisisShatterShake 440ms ease-out forwards;
+}
+
+@keyframes fateDieSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.fate-die-spin {
+  animation: fateDieSpin 420ms linear infinite;
+}
+
+/* Bright yellow highlighter sweep behind Newspaper punchline */
+@keyframes highlightSweep {
+  0% {
+    transform: scaleX(0) rotate(-0.7deg);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleX(1) rotate(-0.7deg);
+    opacity: 1;
+  }
+}
+
+.highlight-sweep {
+  transform-origin: left center;
+  transform: scaleX(0) rotate(-0.7deg);
+  animation: highlightSweep 380ms 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

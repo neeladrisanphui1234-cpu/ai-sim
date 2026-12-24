@@ -1,0 +1,6 @@
+{
+  "name": "AI Civilization Simulator — Episode Player",
+  "description": "Cinematic 16:9 Three.js documentary player comparing three AI models governing Bengal from 1947 to 2026 across 3 side-by-side miniature tabletop dioramas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

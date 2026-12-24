@@ -1,0 +1,1919 @@
+import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Flame, Swords } from 'lucide-react';
+import { BENGAL_1947_2026 } from './data/defaultEpisode';
+import { BENGAL_STORY_SCRIPT } from './data/defaultSharedWorld';
+import { WORLD_PRESETS } from './data/worldPresets';
+import { buildFateVerdictForEra, generateNewspaperEdition } from './data/fateEngine';
+import {
+  CameraFocus,
+  DocumentaryChartType,
+  EpisodeData,
+  EraFateVerdict,
+  OverlayType,
+  StageMode,
+  StoryShot,
+  WorldConfig,
+  WorldConfigHotspot,
+  WorldConflictEvent,
+  WorldStyleMode,
+  normalizeStoryShot,
+} from './types/episode';
+import { DioramaStage } from './three/DioramaStage';
+import { SharedWorldInspection } from './three/SharedWorldStage';
+import { computeGroundInfraTier } from './three/StreetWorld';
+import { SoundEngine } from './audio/SoundEngine';
+import {
+  CanvasVideoRecorder,
+  RecordModeTarget,
+  ShotEventLogEntry,
+  downloadCompactEventLog,
+} from './audio/VideoRecorder';
+import { TopBar } from './components/TopBar';
+import { RaceSparkline } from './components/RaceSparkline';
+import { BottomStatStrips } from './components/BottomStatStrips';
+import { ColdOpenOverlay } from './components/ColdOpenOverlay';
+import { RawQuoteOverlay } from './components/RawQuoteOverlay';
+import { ReportCardOverlay } from './components/ReportCardOverlay';
+import { LoadEpisodeModal } from './components/LoadEpisodeModal';
+import { FateRollOverlay } from './components/FateRollOverlay';
+import { CornerDiceToast } from './components/CornerDiceToast';
+import { JudgeVerdictBadge } from './components/JudgeVerdictBadge';
+import { NewspaperSlamOverlay } from './components/NewspaperSlamOverlay';
+import { TerritoryInspectorCard } from './components/TerritoryInspectorCard';
+import { DocumentaryChartOverlay } from './components/DocumentaryChartOverlay';
+
+const MOVIE_STEP_DURATIONS_MS = [3500, 5000, 3000, 4000, 5000] as const;
+
+const GROUND_SCENES: { mode: StageMode; label: string }[] = [
+  { mode: 'street', label: 'Street' },
+  { mode: 'port', label: 'Port' },
+  { mode: 'factory', label: 'Factory' },
+  { mode: 'delta', label: 'Delta' },
+];
+
+class StageErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Scene recovery triggered' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.warn('[StageErrorBoundary] Caught runtime warning:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-screen w-screen flex items-center justify-center bg-[#0b0f1c] text-slate-100 p-6">
+          <div className="max-w-md rounded-xl border border-amber-500/40 bg-[#121826] p-6 text-center shadow-2xl">
+            <h2 className="font-[var(--font-display)] text-lg font-bold text-white mb-2">
+              Viewport Recovered
+            </h2>
+            <p className="text-xs text-slate-400 mb-4">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+            >
+              Resume Simulation
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function AppInner() {
+  const [episode, setEpisode] = useState<EpisodeData>(BENGAL_1947_2026);
+  const [eraIndex, setEraIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [movieMode, setMovieMode] = useState(false);
+  const [moviePaused, setMoviePaused] = useState(false);
+  const [movieStep, setMovieStep] = useState(0);
+  const [storyShots, setStoryShots] = useState<StoryShot[]>(
+    () => BENGAL_1947_2026.storyScript ?? BENGAL_STORY_SCRIPT,
+  );
+  const [scriptPlaying, setScriptPlaying] = useState(false);
+  const [scriptIndex, setScriptIndex] = useState(0);
+  const [scriptCaption, setScriptCaption] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<1 | 2>(1);
+  const [stageMode, setStageMode] = useState<StageMode>('map');
+  const [focus, setFocus] = useState<CameraFocus>('all');
+  const [overlay, setOverlay] = useState<OverlayType>('none');
+  const [isMuted, setIsMuted] = useState(false);
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [cleanRecordMode, setCleanRecordMode] = useState(false);
+  const [officeTypedChars, setOfficeTypedChars] = useState(0);
+  const [fateVerdicts, setFateVerdicts] = useState<Record<number, EraFateVerdict>>({});
+  const [rollTriggerKey, setRollTriggerKey] = useState(0);
+  const [inspectedTerritory, setInspectedTerritory] =
+    useState<SharedWorldInspection | null>(null);
+  const [activeChart, setActiveChart] = useState<DocumentaryChartType | null>(null);
+  const [worldPresetId, setWorldPresetId] = useState<string>(
+    () => BENGAL_1947_2026.worldConfig?.id ?? 'bengal',
+  );
+  const [worldStyleMode, setWorldStyleMode] = useState<WorldStyleMode>('table');
+  const [activeHotspots, setActiveHotspots] = useState<WorldConfigHotspot[]>([]);
+  const [activeConflicts, setActiveConflicts] = useState<WorldConflictEvent[]>([]);
+  const [cornerDiceState, setCornerDiceState] = useState<{
+    verdict: EraFateVerdict;
+    rollKey: number;
+    visible: boolean;
+    settled: boolean;
+  } | null>(null);
+  const [recordingTarget, setRecordingTarget] = useState<RecordModeTarget | null>(null);
+  const [recordingElapsedSec, setRecordingElapsedSec] = useState(0);
+  const [voiceoverFileName, setVoiceoverFileName] = useState<string | null>(null);
+  const [webglError, setWebglError] = useState(false);
+
+  const availableWorldPresets = useMemo<WorldConfig[]>(() => {
+    const epWc = episode.worldConfig;
+    if (epWc && !WORLD_PRESETS.some((p) => p.id && p.id === epWc.id)) {
+      return [
+        { ...epWc, id: epWc.id ?? 'episode_custom' },
+        ...WORLD_PRESETS,
+      ];
+    }
+    return WORLD_PRESETS;
+  }, [episode.worldConfig]);
+
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<DioramaStage | null>(null);
+  const soundRef = useRef<SoundEngine | null>(null);
+  const recorderRef = useRef<CanvasVideoRecorder | null>(null);
+  const recordEraStartIdxRef = useRef<number>(0);
+  const recordPlaybackSeenRef = useRef<boolean>(false);
+  const prevEraRef = useRef(0);
+  const prevFocusRef = useRef<CameraFocus>('all');
+  const shotSessionRef = useRef<{
+    source: 'script' | 'record_script' | 'record_era';
+    startPerfMs: number;
+    shots: ShotEventLogEntry[];
+  } | null>(null);
+  const prevScriptPlayingRef = useRef(false);
+  const worldStyleModeRef = useRef<WorldStyleMode>(worldStyleMode);
+  worldStyleModeRef.current = worldStyleMode;
+  const stageModeRef = useRef<StageMode>(stageMode);
+  stageModeRef.current = stageMode;
+  const speedRef = useRef<1 | 2>(speed);
+  speedRef.current = speed;
+  const cornerDiceTimersRef = useRef<number[]>([]);
+  const cornerDiceHideDelayRef = useRef<number>(2100);
+  const fateVerdictsRef = useRef<Record<number, EraFateVerdict>>(fateVerdicts);
+  fateVerdictsRef.current = fateVerdicts;
+
+  const currentEraLabel = episode.eras[eraIndex] ?? '';
+  const isGroundCutscene =
+    stageMode === 'street' ||
+    stageMode === 'port' ||
+    stageMode === 'factory' ||
+    stageMode === 'delta';
+
+  // Initialize procedural Web Audio engine
+  useEffect(() => {
+    const engine = new SoundEngine();
+    soundRef.current = engine;
+
+    const unlockOnce = () => {
+      engine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce);
+    window.addEventListener('keydown', unlockOnce);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+      engine.dispose();
+      soundRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    soundRef.current?.setMuted(isMuted);
+  }, [isMuted]);
+
+  useEffect(() => {
+    soundRef.current?.setSfxEnabled(sfxEnabled);
+  }, [sfxEnabled]);
+
+  const initialEpisodeRef = useRef<EpisodeData>(episode);
+  const stageMountedRef = useRef<boolean>(false);
+
+  // Initialize Three.js WebGLRenderer ONCE on mount (reused across episodes & view switches)
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    try {
+      const ep = initialEpisodeRef.current;
+      const stage = new DioramaStage(
+        host,
+        ep.models,
+        0,
+        (slabId) => {
+          setFocus((prev) => (prev === slabId ? 'all' : slabId));
+        },
+        ep.sharedWorld,
+        (info) => {
+          setInspectedTerritory(info);
+        },
+        ep.worldConfig,
+      );
+      stageRef.current = stage;
+      stage.setWorldStyleMode(worldStyleModeRef.current);
+      setActiveHotspots(stage.getActiveHotspots());
+      setActiveConflicts(stage.getActiveConflicts());
+      setWebglError(false);
+
+      return () => {
+        stage.dispose();
+        stageRef.current = null;
+      };
+    } catch (err) {
+      console.warn('[App] WebGL initialization warning:', err);
+      setWebglError(true);
+    }
+  }, []);
+
+  // Reuse the existing WebGLRenderer when switching episodes
+  useEffect(() => {
+    if (!stageMountedRef.current) {
+      stageMountedRef.current = true;
+      return;
+    }
+    const stage = stageRef.current;
+    if (!stage) return;
+    try {
+      stage.loadEpisode(episode.models, 0, episode.sharedWorld, episode.worldConfig);
+      stage.setWorldStyleMode(worldStyleModeRef.current);
+      setActiveHotspots(stage.getActiveHotspots());
+      setActiveConflicts(stage.getActiveConflicts());
+    } catch (err) {
+      console.warn('[App] Episode reload warning:', err);
+    }
+  }, [episode]);
+
+  // Sync era stats into the 3D scene & trigger documentary audio cues
+  useEffect(() => {
+    stageRef.current?.updateEpisodeEra(episode.models, eraIndex, currentEraLabel);
+    setActiveHotspots(stageRef.current?.getActiveHotspots() ?? []);
+    setActiveConflicts(stageRef.current?.getActiveConflicts() ?? []);
+
+    setInspectedTerritory((prev) =>
+      prev ? (stageRef.current?.getTerritoryInspection(prev.territoryId) ?? null) : null,
+    );
+
+    if (prevEraRef.current !== eraIndex) {
+      prevEraRef.current = eraIndex;
+      soundRef.current?.playEraFlip();
+
+      const hasCrisis = episode.models.some(
+        (m) => m.eras[eraIndex]?.status === 'Crisis',
+      );
+      if (hasCrisis) {
+        soundRef.current?.playDramaticBoom(0.95);
+      }
+    }
+  }, [episode, eraIndex, currentEraLabel]);
+
+  // Sync Shared World style mode (3D Table | Retro Tactical)
+  useEffect(() => {
+    stageRef.current?.setWorldStyleMode(worldStyleMode);
+  }, [worldStyleMode]);
+
+  // Sync speed multiplier into 3D stage (controls SharedWorld timelapse & route flow speed)
+  useEffect(() => {
+    stageRef.current?.setSpeedMultiplier(speed);
+  }, [speed]);
+
+  // Sync stageMode & ambience
+  useEffect(() => {
+    stageRef.current?.setStageMode(stageMode);
+    soundRef.current?.setSceneAmbience(stageMode);
+  }, [stageMode]);
+
+  // Sync camera focus preset into the 3D scene + subtle zoom air whoosh
+  useEffect(() => {
+    stageRef.current?.setFocus(focus);
+    if (prevFocusRef.current !== focus) {
+      prevFocusRef.current = focus;
+      if (overlay === 'none') {
+        soundRef.current?.playTransitionSwoosh();
+      }
+    }
+  }, [focus, overlay]);
+
+  const currentFateVerdict = fateVerdicts[eraIndex];
+
+  // Judge spotlight dimming when manual Fate Roll overlay OR settled Corner Dice Toast is active
+  useEffect(() => {
+    if (overlay === 'fateRoll' && currentFateVerdict?.spotlightModelId) {
+      stageRef.current?.setSpotlight(currentFateVerdict.spotlightModelId);
+    } else if (
+      cornerDiceState?.visible &&
+      cornerDiceState.settled &&
+      cornerDiceState.verdict.spotlightModelId
+    ) {
+      stageRef.current?.setSpotlight(cornerDiceState.verdict.spotlightModelId);
+    } else {
+      stageRef.current?.setSpotlight(null);
+    }
+  }, [overlay, currentFateVerdict, cornerDiceState]);
+
+  // Ensure a Fate verdict is created/updated for a given era
+  const rollFateForEra = useCallback(
+    (targetEraIdx: number, forceRandom = false): EraFateVerdict => {
+      const label = episode.eras[targetEraIdx] ?? '';
+      const next = buildFateVerdictForEra(
+        episode.models,
+        targetEraIdx,
+        label,
+        episode.fateShocks,
+        { forceRandom },
+      );
+      setFateVerdicts((prev) => ({ ...prev, [targetEraIdx]: next }));
+      setRollTriggerKey((k) => k + 1);
+      return next;
+    },
+    [episode],
+  );
+
+  const clearCornerDiceChoreography = useCallback(() => {
+    cornerDiceTimersRef.current.forEach((id) => clearTimeout(id));
+    cornerDiceTimersRef.current = [];
+    setCornerDiceState((prev) => (prev ? { ...prev, visible: false, settled: false } : null));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cornerDiceTimersRef.current.forEach((id) => clearTimeout(id));
+    };
+  }, []);
+
+  const startCornerDiceChoreography = useCallback(
+    (
+      targetEraIdx: number,
+      preserveWorldIfActive: boolean,
+      explicitKey?: number,
+      shotDurationMs?: number,
+    ) => {
+      cornerDiceTimersRef.current.forEach((id) => clearTimeout(id));
+      cornerDiceTimersRef.current = [];
+
+      const verdict = fateVerdictsRef.current[targetEraIdx] ?? rollFateForEra(targetEraIdx, false);
+      const nextKey = explicitKey ?? Date.now();
+
+      // Guarantee auto-close right as the shot's dur finishes (roll settles in ~1.33s)
+      if (typeof shotDurationMs === 'number' && Number.isFinite(shotDurationMs)) {
+        cornerDiceHideDelayRef.current = Math.max(300, Math.min(2200, shotDurationMs - 1400));
+      } else {
+        cornerDiceHideDelayRef.current = speedRef.current === 2 ? 1100 : 2100;
+      }
+
+      setActiveChart(null);
+      setOverlay('none');
+
+      // Zoom out to wide board while the corner die slides in and rolls
+      if (preserveWorldIfActive && stageModeRef.current === 'world') {
+        stageRef.current?.focusTerritory(null);
+        setInspectedTerritory(null);
+      } else {
+        setStageMode('map');
+        setFocus('all');
+      }
+
+      setCornerDiceState({
+        verdict,
+        rollKey: nextKey,
+        visible: true,
+        settled: false,
+      });
+    },
+    [rollFateForEra],
+  );
+
+  const handleCornerDiceSettled = useCallback((verdict: EraFateVerdict) => {
+    setCornerDiceState((prev) => (prev ? { ...prev, settled: true } : null));
+    if (verdict.spotlightModelId) {
+      soundRef.current?.playDramaticBoom(0.65);
+    }
+
+    // Smoothly zoom into the hit AI (or active hotspot in Shared World mode)
+    if (stageModeRef.current === 'world') {
+      const hs = stageRef.current?.getActiveHotspots()[0];
+      if (hs) {
+        stageRef.current?.focusHotspot(hs.id);
+        if (hs.type === 'unrest' || hs.type === 'disaster') {
+          soundRef.current?.playDramaticBoom(0.68);
+        }
+        if (hs.territoryId) {
+          setInspectedTerritory(
+            stageRef.current?.getTerritoryInspection(hs.territoryId) ?? null,
+          );
+        }
+      } else {
+        const cf = stageRef.current?.getActiveConflicts()[0];
+        if (cf) {
+          stageRef.current?.focusConflict(cf.id);
+        }
+      }
+    } else if (verdict.spotlightModelId) {
+      setFocus(verdict.spotlightModelId);
+    }
+
+    // Auto-dismiss corner dice toast cleanly when shot dur finishes
+    const hideDelay = cornerDiceHideDelayRef.current;
+    const hideTimer = window.setTimeout(() => {
+      setCornerDiceState((prev) => (prev ? { ...prev, visible: false } : null));
+    }, hideDelay);
+    cornerDiceTimersRef.current.push(hideTimer);
+  }, []);
+
+  // Pick the most dramatic AI for Street Mode during Movie choreography
+  const getFeaturedModelForEra = useCallback(
+    (targetEraIdx: number, verdict?: EraFateVerdict): string => {
+      if (verdict?.spotlightModelId) return verdict.spotlightModelId;
+      let bestId = episode.models[targetEraIdx % episode.models.length]?.id ?? 'chatgpt';
+      let bestScore = -1;
+      for (const m of episode.models) {
+        const e = m.eras[targetEraIdx] ?? m.eras[0];
+        let s = 0;
+        if (e.status === 'Crisis') s += 100;
+        if (e.stab < 35) s += 50 - e.stab;
+        if (e.wall) s += 15;
+        if (s > bestScore) {
+          bestScore = s;
+          bestId = m.id;
+        }
+      }
+      return bestId;
+    },
+    [episode.models],
+  );
+
+  // Offices Debate Mode subtle typing reveal
+  const maxOfficeQuoteLen = Math.max(
+    ...episode.models.map((m) => {
+      const line = m.debateLines?.[eraIndex] ?? m.eras[eraIndex]?.quote ?? '';
+      return line.length;
+    }),
+    1,
+  );
+
+  useEffect(() => {
+    if (stageMode !== 'offices') return;
+    setOfficeTypedChars(0);
+  }, [stageMode, eraIndex, episode]);
+
+  useEffect(() => {
+    if (stageMode !== 'offices' || officeTypedChars >= maxOfficeQuoteLen) return;
+    const t = window.setTimeout(() => {
+      setOfficeTypedChars((c) => {
+        const next = Math.min(maxOfficeQuoteLen, c + 2);
+        if (next % 6 === 2) {
+          soundRef.current?.playTypewriterTick((next % 12) / 12 - 0.5);
+        }
+        return next;
+      });
+    }, 22);
+    return () => clearTimeout(t);
+  }, [stageMode, officeTypedChars, maxOfficeQuoteLen]);
+
+  // Standard Playback Timer (when not in Movie Mode or Story Script)
+  useEffect(() => {
+    if (movieMode || scriptPlaying || !isPlaying || overlay !== 'none') return;
+    if (eraIndex >= episode.eras.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+
+    const intervalMs = speed === 1 ? 6500 : 3200;
+    const timer = window.setTimeout(() => {
+      setEraIndex((idx) => Math.min(episode.eras.length - 1, idx + 1));
+    }, intervalMs);
+
+    return () => clearTimeout(timer);
+  }, [movieMode, scriptPlaying, isPlaying, speed, eraIndex, episode.eras.length, overlay]);
+
+  const resolveSfxCue = useCallback((mode: string, isCrisis: boolean): string => {
+    if (mode === 'newspaper') return 'paper_slam+marker_swipe';
+    if (mode === 'offices' || mode === 'rawQuote') return 'typewriter_ticks';
+    if (mode === 'dice' || mode === 'coldOpen' || mode === 'reportCard' || isCrisis) {
+      return 'sub_boom';
+    }
+    if (mode === 'port') return 'port_ambience+air_whoosh';
+    if (mode === 'street') return 'street_ambience+air_whoosh';
+    if (mode === 'factory') return 'factory_ambience+air_whoosh';
+    if (mode === 'delta') return 'delta_ambience+air_whoosh';
+    return 'air_whoosh';
+  }, []);
+
+  const beginShotSession = useCallback(
+    (source: 'script' | 'record_script' | 'record_era', startPerfMs?: number) => {
+      shotSessionRef.current = {
+        source,
+        startPerfMs: startPerfMs ?? performance.now(),
+        shots: [],
+      };
+    },
+    [],
+  );
+
+  const pushShotLogEntry = useCallback(
+    (entry: Omit<ShotEventLogEntry, 'tStart' | 'tEnd'>) => {
+      const session = shotSessionRef.current;
+      if (!session) return;
+      const nowSec = Number(
+        Math.max(0, (performance.now() - session.startPerfMs) / 1000).toFixed(3),
+      );
+      const prev = session.shots[session.shots.length - 1];
+      if (prev) {
+        prev.tEnd = Math.max(prev.tStart, nowSec);
+      }
+      session.shots.push({
+        ...entry,
+        tStart: nowSec,
+        tEnd: nowSec,
+      });
+    },
+    [],
+  );
+
+  const finalizeShotSession = useCallback(
+    (autoDownload: boolean): ShotEventLogEntry[] => {
+      const session = shotSessionRef.current;
+      if (!session) return [];
+      shotSessionRef.current = null;
+
+      const endSec = Number(
+        Math.max(0, (performance.now() - session.startPerfMs) / 1000).toFixed(3),
+      );
+      const last = session.shots[session.shots.length - 1];
+      if (last) {
+        last.tEnd = Math.max(last.tStart, endSec);
+      }
+
+      if (autoDownload && session.shots.length > 0) {
+        downloadCompactEventLog({
+          episodeTitle: episode.episodeTitle,
+          recordedAt: new Date().toISOString(),
+          source: session.source,
+          durationSec: endSec,
+          voiceoverFile: voiceoverFileName,
+          shots: session.shots,
+        });
+      }
+      return session.shots;
+    },
+    [episode.episodeTitle, voiceoverFileName],
+  );
+
+  // Story Script Shot Runner (supports mode: "world", "chart", "coldOpen", hotspotId + safe cam normalization)
+  const applyStoryShot = useCallback(
+    (rawShot: StoryShot, shotIdx = 0) => {
+      try {
+        const maxEra = Math.max(0, episode.eras.length - 1);
+        const shot = normalizeStoryShot(rawShot, maxEra);
+        const safeEra = shot.eraIndex;
+        const eraLabel = episode.eras[safeEra] ?? '';
+        const hasCrisis = episode.models.some(
+          (m) => (m.eras[safeEra] ?? m.eras[0])?.status === 'Crisis',
+        );
+
+        const editionHeadline =
+          shot.mode === 'newspaper'
+            ? generateNewspaperEdition(
+                episode.models,
+                safeEra,
+                eraLabel,
+                fateVerdicts[safeEra],
+              ).headline
+            : '';
+        const activeFocus =
+          shot.focus ?? (shot.mode === 'map' || shot.mode === 'offices' ? 'all' : focus);
+        const activeHeadline =
+          shot.caption ||
+          editionHeadline ||
+          (episode.models.find((m) => m.id === activeFocus) ?? episode.models[0])?.eras[safeEra]
+            ?.decision ||
+          eraLabel;
+
+        pushShotLogEntry({
+          shotIndex: shotIdx,
+          era: eraLabel,
+          mode: shot.mode,
+          focus: activeFocus,
+          cam: rawShot.cam ?? activeFocus,
+          headline: activeHeadline,
+          sfxCue: resolveSfxCue(shot.mode, hasCrisis),
+        });
+
+        setEraIndex(safeEra);
+        setScriptCaption(shot.caption ?? null);
+
+        if (shot.focus) {
+          setFocus(shot.focus);
+        } else if (shot.mode === 'map' || shot.mode === 'offices') {
+          setFocus('all');
+        }
+
+        if (shot.mode === 'dice') {
+          const effectiveDurMs =
+            speedRef.current === 2
+              ? Math.round((shot.durationMs ?? 4000) * 0.55)
+              : (shot.durationMs ?? 4000);
+          startCornerDiceChoreography(safeEra, true, undefined, effectiveDurMs);
+        } else if (shot.mode === 'coldOpen') {
+          clearCornerDiceChoreography();
+          setActiveChart(null);
+          setOverlay('coldOpen');
+          soundRef.current?.playDramaticBoom(0.75);
+        } else if (shot.mode === 'rawQuote') {
+          clearCornerDiceChoreography();
+          setActiveChart(null);
+          setOverlay('rawQuote');
+        } else if (shot.mode === 'newspaper') {
+          clearCornerDiceChoreography();
+          setActiveChart(null);
+          setOverlay('newspaper');
+          soundRef.current?.playNewspaperSlam();
+        } else if (shot.mode === 'reportCard') {
+          clearCornerDiceChoreography();
+          setActiveChart(null);
+          setStageMode('map');
+          setOverlay('reportCard');
+          soundRef.current?.playDramaticBoom(0.8);
+        } else if (shot.mode === 'chart') {
+          clearCornerDiceChoreography();
+          setOverlay('none');
+          setActiveChart(shot.chartType ?? 'budget');
+          soundRef.current?.playTransitionSwoosh();
+        } else {
+          clearCornerDiceChoreography();
+          setOverlay('none');
+          setActiveChart(null);
+          setStageMode(shot.mode);
+          soundRef.current?.playTransitionSwoosh();
+          if (shot.mode === 'world') {
+            window.requestAnimationFrame(() => {
+              try {
+                if (!stageRef.current) return;
+                if (shot.hotspotId) {
+                  const hs = stageRef.current.focusHotspot(shot.hotspotId);
+                  if (hs && (hs.type === 'unrest' || hs.type === 'disaster')) {
+                    soundRef.current?.playDramaticBoom(0.65);
+                  }
+                  const tId = shot.territoryId ?? hs?.territoryId ?? null;
+                  setInspectedTerritory(
+                    tId ? stageRef.current.getTerritoryInspection(tId) : null,
+                  );
+                } else {
+                  const info = stageRef.current.focusTerritory(shot.territoryId ?? null);
+                  setInspectedTerritory(info);
+                }
+                setActiveHotspots(stageRef.current.getActiveHotspots());
+                setActiveConflicts(stageRef.current.getActiveConflicts());
+              } catch (innerErr) {
+                console.warn('[StoryScript] World focus warning:', innerErr);
+              }
+            });
+          }
+        }
+        if (shot.mode !== 'coldOpen' && shot.mode !== 'reportCard' && shot.mode !== 'newspaper') {
+          if (hasCrisis || shot.mode === 'dice') {
+            soundRef.current?.playDramaticBoom(0.65);
+          }
+        }
+      } catch (err) {
+        console.warn('[StoryScript] Shot transition warning:', err);
+      }
+    },
+    [
+      episode.eras,
+      episode.models,
+      fateVerdicts,
+      focus,
+      pushShotLogEntry,
+      resolveSfxCue,
+      startCornerDiceChoreography,
+      clearCornerDiceChoreography,
+    ],
+  );
+
+  const applyStoryShotRef = useRef(applyStoryShot);
+  applyStoryShotRef.current = applyStoryShot;
+
+  useEffect(() => {
+    if (!scriptPlaying) return;
+    const shot = storyShots[scriptIndex];
+    if (!shot) {
+      clearCornerDiceChoreography();
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      return;
+    }
+
+    applyStoryShotRef.current(shot, scriptIndex);
+
+    const rawMs = shot.durationMs ?? 4000;
+    const waitMs = speed === 2 ? Math.round(rawMs * 0.55) : rawMs;
+    const timer = window.setTimeout(() => {
+      if (scriptIndex < storyShots.length - 1) {
+        setScriptIndex((idx) => idx + 1);
+      } else {
+        clearCornerDiceChoreography();
+        setScriptPlaying(false);
+        setScriptCaption(null);
+      }
+    }, waitMs);
+
+    return () => clearTimeout(timer);
+  }, [scriptPlaying, scriptIndex, storyShots, speed, clearCornerDiceChoreography]);
+
+  // Auto-export <10 KB timestamped event_log.json when standalone Play Story Script finishes/stops
+  useEffect(() => {
+    if (scriptPlaying) {
+      prevScriptPlayingRef.current = true;
+      return;
+    }
+    if (prevScriptPlayingRef.current) {
+      prevScriptPlayingRef.current = false;
+      if (!recorderRef.current && shotSessionRef.current?.source === 'script') {
+        finalizeShotSession(true);
+      }
+    }
+  }, [scriptPlaying, finalizeShotSession]);
+
+  const handleToggleStoryScript = useCallback(() => {
+    soundRef.current?.unlock();
+    if (scriptPlaying) {
+      clearCornerDiceChoreography();
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      return;
+    }
+    if (storyShots.length === 0) return;
+    setMovieMode(false);
+    setMoviePaused(false);
+    setIsPlaying(false);
+    beginShotSession('script');
+    setScriptIndex(0);
+    setScriptPlaying(true);
+  }, [scriptPlaying, storyShots.length, clearCornerDiceChoreography, beginShotSession]);
+
+  // Auto-Play Movie Mode Choreography (5 steps per era -> next era -> Report Card finale)
+  const enterMovieStep = useCallback(
+    (stepIdx: number, targetEraIdx: number) => {
+      const eraLabel = episode.eras[targetEraIdx] ?? '';
+      const hasCrisis = episode.models.some((m) => m.eras[targetEraIdx]?.status === 'Crisis');
+      if (stepIdx === 0) {
+        clearCornerDiceChoreography();
+        setOverlay('none');
+        setStageMode('map');
+        setFocus('all');
+        soundRef.current?.playTransitionSwoosh();
+      } else if (stepIdx === 1) {
+        startCornerDiceChoreography(targetEraIdx, false);
+        soundRef.current?.playDramaticBoom(0.65);
+      } else if (stepIdx === 2) {
+        clearCornerDiceChoreography();
+        setOverlay('newspaper');
+        soundRef.current?.playNewspaperSlam();
+      } else if (stepIdx === 3) {
+        clearCornerDiceChoreography();
+        setOverlay('none');
+        const featured = getFeaturedModelForEra(targetEraIdx, fateVerdicts[targetEraIdx]);
+        setFocus(featured);
+        setStageMode('street');
+        soundRef.current?.playTransitionSwoosh();
+      } else if (stepIdx === 4) {
+        clearCornerDiceChoreography();
+        setOverlay('none');
+        setFocus('all');
+        setStageMode('offices');
+        soundRef.current?.playTransitionSwoosh();
+      }
+
+      if (recorderRef.current && shotSessionRef.current?.source === 'record_era') {
+        const modeName =
+          stepIdx === 1
+            ? 'dice'
+            : stepIdx === 2
+              ? 'newspaper'
+              : stepIdx === 3
+                ? 'street'
+                : stepIdx === 4
+                  ? 'offices'
+                  : 'map';
+        const stepFocus =
+          stepIdx === 3
+            ? getFeaturedModelForEra(targetEraIdx, fateVerdicts[targetEraIdx])
+            : 'all';
+        pushShotLogEntry({
+          shotIndex: stepIdx,
+          era: eraLabel,
+          mode: modeName,
+          focus: stepFocus,
+          cam: stepFocus,
+          headline:
+            stepIdx === 2
+              ? generateNewspaperEdition(
+                  episode.models,
+                  targetEraIdx,
+                  eraLabel,
+                  fateVerdicts[targetEraIdx],
+                ).headline
+              : `Movie Beat ${stepIdx + 1}/5 · ${eraLabel}`,
+          sfxCue: resolveSfxCue(modeName, hasCrisis),
+        });
+      }
+
+      setMovieStep(stepIdx);
+    },
+    [
+      episode.eras,
+      episode.models,
+      fateVerdicts,
+      getFeaturedModelForEra,
+      clearCornerDiceChoreography,
+      startCornerDiceChoreography,
+      pushShotLogEntry,
+      resolveSfxCue,
+    ],
+  );
+
+  useEffect(() => {
+    if (!movieMode || moviePaused) return;
+
+    const rawMs = MOVIE_STEP_DURATIONS_MS[movieStep] ?? 4000;
+    const waitMs = speed === 2 ? Math.round(rawMs * 0.55) : rawMs;
+
+    const timer = window.setTimeout(() => {
+      if (movieStep < 4) {
+        enterMovieStep(movieStep + 1, eraIndex);
+      } else if (eraIndex < episode.eras.length - 1) {
+        const nextEra = eraIndex + 1;
+        setEraIndex(nextEra);
+        enterMovieStep(0, nextEra);
+      } else {
+        // Finale: Report Card
+        setMovieMode(false);
+        setMoviePaused(false);
+        setStageMode('map');
+        setFocus('all');
+        setOverlay('reportCard');
+        soundRef.current?.playDramaticBoom(1.0);
+      }
+    }, waitMs);
+
+    return () => clearTimeout(timer);
+  }, [movieMode, moviePaused, movieStep, eraIndex, episode.eras.length, speed, enterMovieStep]);
+
+  const handleToggleMovieMode = useCallback(() => {
+    soundRef.current?.unlock();
+    setScriptPlaying(false);
+    setScriptCaption(null);
+    if (movieMode) {
+      clearCornerDiceChoreography();
+      setMovieMode(false);
+      setMoviePaused(false);
+      return;
+    }
+    setIsPlaying(false);
+    setMoviePaused(false);
+    setMovieMode(true);
+    enterMovieStep(0, eraIndex);
+  }, [movieMode, eraIndex, enterMovieStep, clearCornerDiceChoreography]);
+
+  const handleToggleOverlay = useCallback(
+    (next: OverlayType) => {
+      soundRef.current?.unlock();
+      if (next !== 'none') {
+        clearCornerDiceChoreography();
+      }
+      if (next !== 'none' && movieMode) {
+        setMovieMode(false);
+        setMoviePaused(false);
+      }
+      if (next !== 'none' && scriptPlaying) {
+        setScriptPlaying(false);
+        setScriptCaption(null);
+      }
+      if (next === 'fateRoll') {
+        if (!fateVerdicts[eraIndex]) {
+          rollFateForEra(eraIndex, false);
+        } else {
+          setRollTriggerKey((k) => k + 1);
+        }
+      } else if (next === 'newspaper') {
+        soundRef.current?.playNewspaperSlam();
+      } else if (next === 'coldOpen' || next === 'reportCard') {
+        soundRef.current?.playDramaticBoom(1.0);
+      }
+      setOverlay(next);
+    },
+    [movieMode, scriptPlaying, fateVerdicts, eraIndex, rollFateForEra, clearCornerDiceChoreography],
+  );
+
+  const handlePrevEra = useCallback(() => {
+    soundRef.current?.unlock();
+    clearCornerDiceChoreography();
+    setMovieMode(false);
+    setScriptPlaying(false);
+    setScriptCaption(null);
+    setIsPlaying(false);
+    setEraIndex((i) => Math.max(0, i - 1));
+  }, [clearCornerDiceChoreography]);
+
+  const handleNextEra = useCallback(() => {
+    soundRef.current?.unlock();
+    clearCornerDiceChoreography();
+    setMovieMode(false);
+    setScriptPlaying(false);
+    setScriptCaption(null);
+    setIsPlaying(false);
+    setEraIndex((i) => Math.min(episode.eras.length - 1, i + 1));
+  }, [episode.eras.length, clearCornerDiceChoreography]);
+
+  const handleTogglePlay = useCallback(() => {
+    soundRef.current?.unlock();
+    if (scriptPlaying) {
+      clearCornerDiceChoreography();
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      return;
+    }
+    if (movieMode) {
+      setMoviePaused((p) => !p);
+      return;
+    }
+    setIsPlaying((playing) => {
+      if (!playing && eraIndex >= episode.eras.length - 1) {
+        setEraIndex(0);
+      }
+      return !playing;
+    });
+  }, [scriptPlaying, movieMode, eraIndex, episode.eras.length, clearCornerDiceChoreography]);
+
+  const handleRewindAndPlay = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playEraFlip();
+    clearCornerDiceChoreography();
+    setMovieMode(false);
+    setScriptPlaying(false);
+    setScriptCaption(null);
+    setOverlay('none');
+    setStageMode('map');
+    setFocus('all');
+    setEraIndex(0);
+    setIsPlaying(true);
+  }, [clearCornerDiceChoreography]);
+
+  const handleLoadEpisode = useCallback(
+    (nextEpisode: EpisodeData) => {
+      clearCornerDiceChoreography();
+      setMovieMode(false);
+      setMoviePaused(false);
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      setScriptIndex(0);
+      setIsPlaying(false);
+      setFateVerdicts({});
+      setInspectedTerritory(null);
+      setActiveChart(null);
+      prevEraRef.current = 0;
+      setEraIndex(0);
+      setStageMode('map');
+      setFocus('all');
+      setWorldPresetId(nextEpisode.worldConfig?.id ?? 'episode_custom');
+      const maxEra = Math.max(0, nextEpisode.eras.length - 1);
+      const rawShots = nextEpisode.storyScript ?? BENGAL_STORY_SCRIPT;
+      setStoryShots(rawShots.map((s) => normalizeStoryShot(s, maxEra)));
+      setEpisode(nextEpisode);
+    },
+    [clearCornerDiceChoreography],
+  );
+
+  const handleLoadStoryScript = useCallback(
+    (shots: StoryShot[]) => {
+      soundRef.current?.unlock();
+      clearCornerDiceChoreography();
+      setMovieMode(false);
+      setMoviePaused(false);
+      setIsPlaying(false);
+      setOverlay('none');
+      setActiveChart(null);
+      const maxEra = Math.max(0, episode.eras.length - 1);
+      setStoryShots(shots.map((s) => normalizeStoryShot(s, maxEra)));
+      beginShotSession('script');
+      setScriptIndex(0);
+      setScriptPlaying(true);
+    },
+    [clearCornerDiceChoreography, episode.eras.length, beginShotSession],
+  );
+
+  const handleSelectStageMode = useCallback(
+    (mode: StageMode) => {
+      clearCornerDiceChoreography();
+      setMovieMode(false);
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      setStageMode(mode);
+    },
+    [clearCornerDiceChoreography],
+  );
+
+  const handleSelectFocus = useCallback((nextFocus: CameraFocus) => {
+    setFocus(nextFocus);
+    if (nextFocus === 'split') {
+      setStageMode('map');
+    }
+  }, []);
+
+  const handleToggleChart = useCallback(() => {
+    setActiveChart((prev) => {
+      if (prev === null) return 'budget';
+      if (prev === 'budget') return 'compare';
+      if (prev === 'compare') return 'race';
+      return null;
+    });
+  }, []);
+
+  const handleSelectWorldPreset = useCallback(
+    (presetId: string) => {
+      const preset = availableWorldPresets.find(
+        (p, idx) => (p.id ?? `preset_${idx}`) === presetId,
+      );
+      if (!preset) return;
+      setWorldPresetId(presetId);
+      setInspectedTerritory(null);
+      stageRef.current?.loadWorldConfig(preset);
+      stageRef.current?.setWorldStyleMode(worldStyleModeRef.current);
+      setActiveHotspots(stageRef.current?.getActiveHotspots() ?? []);
+      setActiveConflicts(stageRef.current?.getActiveConflicts() ?? []);
+    },
+    [availableWorldPresets],
+  );
+
+  const stopVideoRecording = useCallback(() => {
+    setCleanRecordMode(false);
+    const rec = recorderRef.current;
+    if (!rec) return;
+    recorderRef.current = null;
+    soundRef.current?.stopVoiceover();
+    setRecordingTarget(null);
+    setRecordingElapsedSec(0);
+    const finalizedShots = finalizeShotSession(false);
+    void rec.stopAndDownload(finalizedShots);
+  }, [finalizeShotSession]);
+
+  const handleStopRecordVideo = useCallback(() => {
+    clearCornerDiceChoreography();
+    setMovieMode(false);
+    setMoviePaused(false);
+    setScriptPlaying(false);
+    setScriptCaption(null);
+    stopVideoRecording();
+  }, [clearCornerDiceChoreography, stopVideoRecording]);
+
+  const handleSelectVoiceoverFile = useCallback(async (file: File | null) => {
+    if (!file) {
+      soundRef.current?.clearVoiceover();
+      setVoiceoverFileName(null);
+      return;
+    }
+    try {
+      soundRef.current?.unlock();
+      const loadedName = await soundRef.current?.loadVoiceoverFile(file);
+      setVoiceoverFileName(loadedName ?? file.name);
+    } catch {
+      setVoiceoverFileName(null);
+    }
+  }, []);
+
+  const handleStartRecordVideo = useCallback(
+    (target: RecordModeTarget) => {
+      soundRef.current?.unlock();
+      const canvas = canvasHostRef.current?.querySelector('canvas');
+      if (!canvas) return;
+      if (target === 'script' && storyShots.length === 0) return;
+
+      if (recorderRef.current) {
+        stopVideoRecording();
+      }
+
+      try {
+        const audioStream = soundRef.current?.getRecordingAudioStream() ?? null;
+        const recorder = new CanvasVideoRecorder(canvas, audioStream, {
+          episodeTitle: episode.episodeTitle,
+          recordTarget: target,
+          voiceoverFile: voiceoverFileName,
+        });
+        recorderRef.current = recorder;
+        recordPlaybackSeenRef.current = false;
+        setCleanRecordMode(true);
+        setRecordingTarget(target);
+        setRecordingElapsedSec(0);
+
+        beginShotSession(
+          target === 'script' ? 'record_script' : 'record_era',
+          recorder.getStartPerfMs(),
+        );
+        soundRef.current?.startVoiceover();
+
+        if (target === 'script') {
+          setMovieMode(false);
+          setMoviePaused(false);
+          setIsPlaying(false);
+          setOverlay('none');
+          setActiveChart(null);
+          setScriptIndex(0);
+          setScriptPlaying(true);
+        } else {
+          recordEraStartIdxRef.current = eraIndex;
+          setScriptPlaying(false);
+          setScriptCaption(null);
+          setIsPlaying(false);
+          setMoviePaused(false);
+          setMovieMode(true);
+          enterMovieStep(0, eraIndex);
+        }
+      } catch (err) {
+        console.warn('[RecordVideo] Failed to start recording:', err);
+        recorderRef.current = null;
+        setRecordingTarget(null);
+        shotSessionRef.current = null;
+      }
+    },
+    [
+      episode.episodeTitle,
+      voiceoverFileName,
+      eraIndex,
+      storyShots.length,
+      stopVideoRecording,
+      beginShotSession,
+      enterMovieStep,
+    ],
+  );
+
+  // Elapsed timer while recording
+  useEffect(() => {
+    if (!recordingTarget) return;
+    const t = window.setInterval(() => {
+      if (recorderRef.current) {
+        setRecordingElapsedSec(recorderRef.current.getElapsedSec());
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, [recordingTarget]);
+
+  // Auto-stop recording when Era or Story Script reaches its end
+  useEffect(() => {
+    if (!recordingTarget) return;
+    if (recordingTarget === 'script') {
+      if (scriptPlaying) {
+        recordPlaybackSeenRef.current = true;
+      } else if (recordPlaybackSeenRef.current) {
+        stopVideoRecording();
+      }
+    } else if (recordingTarget === 'era') {
+      if (movieMode) {
+        recordPlaybackSeenRef.current = true;
+      }
+      if (
+        recordPlaybackSeenRef.current &&
+        (!movieMode || eraIndex !== recordEraStartIdxRef.current)
+      ) {
+        setMovieMode(false);
+        setMoviePaused(false);
+        setOverlay('none');
+        setEraIndex(recordEraStartIdxRef.current);
+        stopVideoRecording();
+      }
+    }
+  }, [recordingTarget, scriptPlaying, movieMode, eraIndex, stopVideoRecording]);
+
+  // Cleanup active recorder on unmount
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current) {
+        soundRef.current?.stopVoiceover();
+        const shots = finalizeShotSession(false);
+        void recorderRef.current.stopAndDownload(shots);
+        recorderRef.current = null;
+      }
+    };
+  }, [finalizeShotSession]);
+
+  // Documentary keyboard shortcuts:
+  // W (Shared World), B (Charts), M (Movie Mode), D (Fate Die), N (Newspaper Slam), C, Q, R, S, V, O, H, A (Audio Mute), Space, Arrows, 0-3, Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'w' && overlay === 'none') {
+        e.preventDefault();
+        clearCornerDiceChoreography();
+        setMovieMode(false);
+        setScriptPlaying(false);
+        setScriptCaption(null);
+        setStageMode((prev) => (prev === 'world' ? 'map' : 'world'));
+      } else if (key === 't' && overlay === 'none' && stageMode === 'world') {
+        e.preventDefault();
+        setWorldStyleMode((prev) => (prev === 'table' ? 'retro' : 'table'));
+      } else if (key === 'b' && overlay === 'none') {
+        e.preventDefault();
+        handleToggleChart();
+      } else if (key === 'm') {
+        e.preventDefault();
+        handleToggleMovieMode();
+      } else if (key === 'd') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'fateRoll' ? 'none' : 'fateRoll');
+      } else if (key === 'n') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'newspaper' ? 'none' : 'newspaper');
+      } else if (key === 'c') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'coldOpen' ? 'none' : 'coldOpen');
+      } else if (key === 'q') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'rawQuote' ? 'none' : 'rawQuote');
+      } else if (key === 'r') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'reportCard' ? 'none' : 'reportCard');
+      } else if (key === 'h') {
+        e.preventDefault();
+        setCleanRecordMode((prev) => !prev);
+      } else if (key === 'v' && overlay === 'none') {
+        e.preventDefault();
+        clearCornerDiceChoreography();
+        setMovieMode(false);
+        setScriptPlaying(false);
+        setScriptCaption(null);
+        setStageMode((prev) =>
+          prev === 'street' || prev === 'port' || prev === 'factory' || prev === 'delta'
+            ? 'map'
+            : 'street',
+        );
+      } else if (key === 'o' && overlay === 'none') {
+        e.preventDefault();
+        clearCornerDiceChoreography();
+        setMovieMode(false);
+        setScriptPlaying(false);
+        setScriptCaption(null);
+        setStageMode((prev) => (prev === 'offices' ? 'map' : 'offices'));
+      } else if (key === 's' && overlay === 'none') {
+        e.preventDefault();
+        clearCornerDiceChoreography();
+        setMovieMode(false);
+        setScriptPlaying(false);
+        setScriptCaption(null);
+        setStageMode('map');
+        setFocus((prev) => (prev === 'split' ? 'all' : 'split'));
+      } else if (key === 'a') {
+        e.preventDefault();
+        setIsMuted((m) => !m);
+      } else if (e.key === 'Escape') {
+        if (cleanRecordMode) {
+          setCleanRecordMode(false);
+        } else if (scriptPlaying) {
+          clearCornerDiceChoreography();
+          setScriptPlaying(false);
+          setScriptCaption(null);
+          setOverlay('none');
+          setActiveChart(null);
+        } else if (movieMode) {
+          clearCornerDiceChoreography();
+          setMovieMode(false);
+          setMoviePaused(false);
+          setOverlay('none');
+        } else if (overlay !== 'none') {
+          setOverlay('none');
+        } else if (activeChart !== null) {
+          setActiveChart(null);
+        } else if (stageMode === 'world' && inspectedTerritory) {
+          stageRef.current?.focusTerritory(null);
+          setInspectedTerritory(null);
+        } else if (stageMode !== 'map') {
+          setStageMode('map');
+        } else if (focus !== 'all') {
+          setFocus('all');
+        }
+      } else if (e.key === ' ' && (movieMode || scriptPlaying || overlay === 'none')) {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === 'ArrowLeft' && overlay === 'none') {
+        e.preventDefault();
+        handlePrevEra();
+      } else if (e.key === 'ArrowRight' && overlay === 'none') {
+        e.preventDefault();
+        handleNextEra();
+      } else if (e.key === '0' && overlay === 'none') {
+        if (stageMode !== 'offices') {
+          setStageMode('map');
+        }
+        setFocus('all');
+      } else if (key === '1' && overlay === 'none' && episode.models[0]) {
+        setFocus(episode.models[0].id);
+      } else if (key === '2' && overlay === 'none' && episode.models[1]) {
+        setFocus(episode.models[1].id);
+      } else if (key === '3' && overlay === 'none' && episode.models[2]) {
+        setFocus(episode.models[2].id);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    overlay,
+    activeChart,
+    movieMode,
+    scriptPlaying,
+    cleanRecordMode,
+    recordingTarget,
+    stageMode,
+    focus,
+    inspectedTerritory,
+    episode.models,
+    handleToggleChart,
+    handleToggleMovieMode,
+    handleToggleOverlay,
+    handleTogglePlay,
+    handlePrevEra,
+    handleNextEra,
+    clearCornerDiceChoreography,
+  ]);
+
+  const newspaperEdition = useMemo(
+    () =>
+      generateNewspaperEdition(
+        episode.models,
+        eraIndex,
+        currentEraLabel,
+        currentFateVerdict,
+      ),
+    [episode.models, eraIndex, currentEraLabel, currentFateVerdict],
+  );
+
+  const focusedModel = episode.models.find((m) => m.id === focus);
+  const focusedEra = focusedModel?.eras[eraIndex];
+
+  const streetModel =
+    episode.models.find((m) => m.id === focus) || episode.models[0];
+  const streetEra = streetModel?.eras[eraIndex] || streetModel?.eras[0];
+
+  const activeChartShot = scriptPlaying ? storyShots[scriptIndex] : null;
+  const chartContextCaption =
+    activeChartShot?.headline && activeChartShot?.sub
+      ? `${activeChartShot.headline} — ${activeChartShot.sub}`
+      : activeChartShot?.headline || activeChartShot?.sub || scriptCaption || null;
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden studio-backdrop text-slate-100 select-none">
+      {/* Minimal Top Bar (automatically hidden when cleanRecordMode / Record Video is active) */}
+      {!cleanRecordMode && (
+        <TopBar
+          episodeTitle={episode.episodeTitle}
+          eras={episode.eras}
+          eraIndex={eraIndex}
+          isPlaying={isPlaying}
+          movieMode={movieMode}
+          moviePaused={moviePaused}
+          movieStep={movieStep}
+          scriptPlaying={scriptPlaying}
+          scriptIndex={scriptIndex}
+          scriptTotal={storyShots.length}
+          speed={speed}
+          stageMode={stageMode}
+          focus={focus}
+          models={episode.models}
+          activeOverlay={overlay}
+          activeChart={activeChart}
+          worldPresetId={worldPresetId}
+          worldPresets={availableWorldPresets}
+          worldStyleMode={worldStyleMode}
+          isMuted={isMuted}
+          sfxEnabled={sfxEnabled}
+          cleanRecordMode={cleanRecordMode}
+          isRecordingVideo={recordingTarget !== null}
+          recordingTarget={recordingTarget}
+          recordingElapsedSec={recordingElapsedSec}
+          voiceoverFileName={voiceoverFileName}
+          onTogglePlay={handleTogglePlay}
+          onToggleMovieMode={handleToggleMovieMode}
+          onToggleStoryScript={handleToggleStoryScript}
+          onPrevEra={handlePrevEra}
+          onNextEra={handleNextEra}
+          onToggleSpeed={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+          onSelectStageMode={handleSelectStageMode}
+          onSelectFocus={handleSelectFocus}
+          onToggleOverlay={handleToggleOverlay}
+          onToggleChart={handleToggleChart}
+          onSelectWorldPreset={handleSelectWorldPreset}
+          onSelectWorldStyleMode={setWorldStyleMode}
+          onToggleMute={() => setIsMuted((m) => !m)}
+          onToggleSfx={() => setSfxEnabled((s) => !s)}
+          onToggleCleanRecord={() => setCleanRecordMode((prev) => !prev)}
+          onStartRecordVideo={handleStartRecordVideo}
+          onStopRecordVideo={handleStopRecordVideo}
+          onSelectVoiceoverFile={handleSelectVoiceoverFile}
+        />
+      )}
+
+      {/* Tiny transparent hover-only corner pill when toolbar/UI is hidden */}
+      {cleanRecordMode && (
+        <div className="fixed top-2 right-2.5 z-50 group p-1.5">
+          {recordingTarget !== null ? (
+            <button
+              type="button"
+              onClick={handleStopRecordVideo}
+              title="Stop Recording & Restore UI (Esc)"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0b0f1c]/70 backdrop-blur-sm border border-rose-500/45 text-[11px] font-semibold text-rose-200 hover:bg-rose-600/80 hover:text-white shadow-lg"
+            >
+              <span className="w-2 h-2 rounded-xs bg-rose-400" />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCleanRecordMode(false)}
+              title="Show UI (H / Esc)"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0b0f1c]/70 backdrop-blur-sm border border-slate-600/50 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 shadow-lg"
+            >
+              <span>Show UI (H)</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
+      <main className={`relative flex-1 min-h-0 w-full ${recordingTarget ? 'cursor-none' : ''}`}>
+        <div ref={canvasHostRef} className="absolute inset-0" />
+
+        {/* V2 Shared-World Civ Mode Territory & Chokepoint Inspector */}
+        {stageMode === 'world' && overlay === 'none' && (
+          <>
+            <TerritoryInspectorCard
+              worldName={
+                availableWorldPresets.find(
+                  (p, idx) => (p.id ?? `preset_${idx}`) === worldPresetId,
+                )?.name ??
+                episode.sharedWorld?.name ??
+                'Bengal Shared World'
+              }
+              eraLabel={currentEraLabel}
+              inspection={inspectedTerritory}
+              onResetView={() => {
+                stageRef.current?.focusTerritory(null);
+                setInspectedTerritory(null);
+              }}
+            />
+
+            {/* Active Era Hotspot & Conflict FX Swoop Pills */}
+            {!cleanRecordMode && (activeHotspots.length > 0 || activeConflicts.length > 0) && (
+              <div className="pointer-events-auto absolute top-4 right-5 z-10 flex flex-col items-end gap-1.5">
+                {activeHotspots.map((hs) => (
+                  <button
+                    key={hs.id}
+                    type="button"
+                    onClick={() => {
+                      const focused = stageRef.current?.focusHotspot(hs.id);
+                      if (focused?.territoryId) {
+                        setInspectedTerritory(
+                          stageRef.current?.getTerritoryInspection(focused.territoryId) ??
+                            null,
+                        );
+                      }
+                    }}
+                    title={hs.caption ?? `Swoop camera to ${hs.name}`}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-lg transition-colors ${
+                      hs.type === 'unrest' || hs.type === 'disaster'
+                        ? 'bg-[#1a1016]/95 border-red-500/60 text-red-200 hover:bg-red-950/80'
+                        : hs.type === 'boom'
+                          ? 'bg-[#0e1a18]/95 border-emerald-500/60 text-emerald-200 hover:bg-emerald-950/80'
+                          : 'bg-[#1a140e]/95 border-amber-500/60 text-amber-200 hover:bg-amber-950/80'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <span>Hotspot: {hs.name}</span>
+                  </button>
+                ))}
+
+                {activeConflicts.map((cf) => (
+                  <button
+                    key={cf.id}
+                    type="button"
+                    onClick={() => {
+                      const focused = stageRef.current?.focusConflict(cf.id);
+                      if (focused?.territoryId) {
+                        setInspectedTerritory(
+                          stageRef.current?.getTerritoryInspection(focused.territoryId) ??
+                            null,
+                        );
+                      }
+                    }}
+                    title={`Swoop camera to ${cf.type.replace('_', ' ')} event`}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-lg transition-colors ${
+                      cf.type === 'merge'
+                        ? 'bg-[#1a160c]/95 border-amber-400/70 text-amber-200 hover:bg-amber-950/80'
+                        : 'bg-[#1d1016]/95 border-rose-500/65 text-rose-200 hover:bg-rose-950/80'
+                    }`}
+                  >
+                    <Swords className="w-3.5 h-3.5 shrink-0" />
+                    <span>{cf.label ?? cf.type.replace('_', ' ').toUpperCase()}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Split-Screen Close-Up Mode Overlay Frames (Map Mode) */}
+        {stageMode === 'map' && focus === 'split' && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3">
+            {episode.models.map((m) => {
+              const mEra = m.eras[eraIndex] ?? m.eras[0];
+              return (
+                <div
+                  key={m.id}
+                  className="relative h-full border-x-2"
+                  style={{ borderColor: m.color }}
+                >
+                  <div className="absolute top-3 left-3 rounded-md bg-[#0a0e18]/92 border border-slate-700/80 px-2.5 py-1.5">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2 h-2 rounded-sm"
+                        style={{ backgroundColor: m.color }}
+                      />
+                      <span className="font-[var(--font-display)] text-xs font-bold text-white">
+                        {m.name}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        · {m.archetype}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-300 mt-0.5 truncate max-w-[260px]">
+                      {mEra.map}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Map Mode single-slab zoom callout */}
+        {stageMode === 'map' && focusedModel && focusedEra && (
+          <div className="pointer-events-none absolute top-4 left-5 z-10 max-w-md rounded-lg border border-slate-700/80 bg-[#0b101c]/92 px-3.5 py-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              <span
+                className="w-2 h-2 rounded-sm"
+                style={{ backgroundColor: focusedModel.color }}
+              />
+              <span>
+                {focusedModel.name} · {currentEraLabel}
+              </span>
+            </div>
+            <p className="text-xs text-slate-200 mt-0.5">{focusedEra.map}</p>
+          </div>
+        )}
+
+        {/* Ground Cutscene HUD (Street / Port / Factory / Delta) */}
+        {isGroundCutscene && streetModel && streetEra && (
+          <div className="absolute top-4 left-5 right-5 z-10 flex items-start justify-between gap-4 pointer-events-none">
+            <div className="rounded-lg border border-slate-700/80 bg-[#0b101c]/92 px-4 py-2.5 max-w-lg">
+              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-amber-300">
+                <span
+                  className="w-2 h-2 rounded-sm"
+                  style={{ backgroundColor: streetModel.color }}
+                />
+                <span>
+                  {stageMode === 'port'
+                    ? 'Haldia Deepwater Port'
+                    : stageMode === 'factory'
+                      ? 'Durgapur Steelworks'
+                      : stageMode === 'delta'
+                        ? 'Sundarbans & Rice Delta'
+                        : 'Street Level'}{' '}
+                  · {streetModel.name} · {currentEraLabel}
+                </span>
+                {stageMode !== 'street' && (
+                  <span className="ml-1 rounded bg-amber-400/15 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                    Lvl {computeGroundInfraTier(streetEra)}
+                  </span>
+                )}
+              </div>
+              <div className="text-sm font-bold text-white mt-0.5">
+                {streetEra.decision}
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">{streetEra.map}</p>
+            </div>
+
+            {!cleanRecordMode && (
+              <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1 bg-[#0b101c]/92 border border-slate-700/80 rounded-lg p-1">
+                  {episode.models.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setFocus(m.id)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                        streetModel.id === m.id
+                          ? 'bg-slate-700 text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: m.color }}
+                      />
+                      <span>{m.name}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 bg-[#0b101c]/92 border border-slate-700/80 rounded-lg p-1">
+                  {GROUND_SCENES.map((gs) => (
+                    <button
+                      key={gs.mode}
+                      type="button"
+                      onClick={() => handleSelectStageMode(gs.mode)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                        stageMode === gs.mode
+                          ? 'bg-amber-400/20 text-amber-200 border border-amber-400/50'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {gs.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Offices / Debate Mode 3-Panel Leader Rooms + Movie-Style Subtitles + Speaker Focus */}
+        {stageMode === 'offices' && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3">
+            {episode.models.map((m) => {
+              const era = m.eras[eraIndex] ?? m.eras[0];
+              const fullLine = m.debateLines?.[eraIndex] ?? era.quote;
+              const revealed = fullLine.slice(0, officeTypedChars);
+              const typing = officeTypedChars < fullLine.length;
+              const hasSpeakerFocus =
+                focus === 'chatgpt' || focus === 'claude' || focus === 'grok';
+              const isSpeaker = !hasSpeakerFocus || focus === m.id;
+
+              return (
+                <div
+                  key={m.id}
+                  onClick={() => {
+                    if (cleanRecordMode) return;
+                    setFocus((prev) => (prev === m.id ? 'all' : m.id));
+                  }}
+                  className={`relative h-full border-x-2 flex flex-col justify-between p-4 transition-opacity duration-300 ${
+                    cleanRecordMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
+                  } ${isSpeaker ? 'opacity-100' : 'opacity-45'}`}
+                  style={{ borderColor: m.color }}
+                >
+                  {/* Top Office Nameplate */}
+                  <div
+                    className={`self-start rounded-md bg-[#0a0e18]/92 border px-3 py-1.5 transition-all ${
+                      hasSpeakerFocus && isSpeaker
+                        ? 'border-amber-300/80 shadow-lg'
+                        : 'border-slate-700/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-sm"
+                        style={{ backgroundColor: m.color }}
+                      />
+                      <span className="font-[var(--font-display)] text-xs font-bold text-white">
+                        {m.name}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        · {m.archetype}
+                      </span>
+                      {hasSpeakerFocus && isSpeaker && (
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 ml-1">
+                          SPEAKING
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Movie-Style Dialogue Subtitle Card */}
+                  <div
+                    className={`rounded-xl bg-[#080b14]/94 border px-4 py-3 shadow-2xl transition-all ${
+                      hasSpeakerFocus && isSpeaker
+                        ? 'border-amber-400/70'
+                        : 'border-slate-700/90'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                      <span style={{ color: m.color }}>
+                        {m.name} · {currentEraLabel}
+                      </span>
+                      <span>{era.decision}</span>
+                    </div>
+                    <blockquote className="text-xs md:text-sm font-medium leading-relaxed text-slate-50 min-h-[44px]">
+                      &ldquo;{revealed}
+                      {typing && (
+                        <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-amber-400 align-middle" />
+                      )}
+                      {!typing && <>&rdquo;</>}
+                    </blockquote>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 16:9 Documentary Chart Overlay Card (Budget / Compare / Race) */}
+        {activeChart && overlay === 'none' && (
+          <DocumentaryChartOverlay
+            chartType={activeChart}
+            models={episode.models}
+            eras={episode.eras}
+            eraIndex={eraIndex}
+            contextCaption={chartContextCaption}
+            onSelectChartType={(t) => setActiveChart(t)}
+            onClose={() => setActiveChart(null)}
+          />
+        )}
+
+        {/* Story Script Documentary Caption Bar */}
+        {scriptPlaying && scriptCaption && overlay === 'none' && (
+          <div
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 max-w-2xl w-[90%] rounded-xl border border-emerald-500/45 bg-[#080c16]/95 px-5 py-2.5 text-center shadow-2xl transition-all ${
+              activeChart ? 'top-4' : 'bottom-12'
+            }`}
+          >
+            <p className="text-xs md:text-sm font-medium text-slate-100 leading-snug">
+              {scriptCaption}
+            </p>
+          </div>
+        )}
+
+        {/* Compact Bottom-Right Corner Dice Toast (Movie Mode & Story Script dice shots) */}
+        <CornerDiceToast
+          verdict={cornerDiceState?.verdict ?? null}
+          rollTriggerKey={cornerDiceState?.rollKey ?? 0}
+          visible={Boolean(cornerDiceState?.visible && overlay === 'none')}
+          soundEngine={soundRef.current}
+          onSettled={handleCornerDiceSettled}
+        />
+
+        {/* Compact Bottom-Center JUDGE VERDICT Badge after each roll */}
+        {currentFateVerdict &&
+          overlay === 'none' &&
+          !cornerDiceState?.visible &&
+          !activeChart &&
+          stageMode !== 'offices' &&
+          !(scriptPlaying && scriptCaption) && (
+            <JudgeVerdictBadge
+              verdict={currentFateVerdict}
+              cleanRecordMode={cleanRecordMode}
+              onOpenFate={() => handleToggleOverlay('fateRoll')}
+              onReroll={() => {
+                soundRef.current?.unlock();
+                rollFateForEra(eraIndex, true);
+                setOverlay('fateRoll');
+              }}
+            />
+          )}
+
+        {/* WebGL unavailable fallback */}
+        {webglError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#0b0f1c] p-6">
+            <div className="max-w-md rounded-xl border border-slate-800 bg-[#121826] p-6 text-center">
+              <h2 className="font-[var(--font-display)] text-lg font-bold text-white mb-2">
+                3D Viewport Unavailable
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                WebGL graphics acceleration could not be initialized in this browser context.
+                You can still inspect all era statistics, Shared World territories, Fate rolls (D),
+                newspaper dispatches (N), raw AI quotes (Q), and the final report card (R).
+              </p>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Live 3-Line Race Sparkline (1947 -> 2026) */}
+      <RaceSparkline
+        eras={episode.eras}
+        models={episode.models}
+        eraIndex={eraIndex}
+      />
+
+      {/* Compact Synchronized Bottom Stat Strips */}
+      <BottomStatStrips
+        models={episode.models}
+        eraIndex={eraIndex}
+        focus={focus}
+        onSelectFocus={handleSelectFocus}
+      />
+
+      {/* Documentary Overlays */}
+      {overlay === 'fateRoll' && currentFateVerdict && (
+        <FateRollOverlay
+          verdict={currentFateVerdict}
+          rollTriggerKey={rollTriggerKey}
+          soundEngine={soundRef.current}
+          onReroll={() => {
+            soundRef.current?.unlock();
+            rollFateForEra(eraIndex, true);
+          }}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'newspaper' && (
+        <NewspaperSlamOverlay
+          edition={newspaperEdition}
+          fateVerdict={currentFateVerdict}
+          onMarkerSwipe={() => soundRef.current?.playMarkerSwipe()}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'coldOpen' && (
+        <ColdOpenOverlay
+          episodeTitle={episode.episodeTitle}
+          coldOpen={episode.coldOpen}
+          onRewindAndPlay={handleRewindAndPlay}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'rawQuote' && (
+        <RawQuoteOverlay
+          models={episode.models}
+          eraLabel={currentEraLabel}
+          eraIndex={eraIndex}
+          soundEngine={soundRef.current}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'reportCard' && (
+        <ReportCardOverlay
+          key={`report-${scriptPlaying ? scriptIndex : 'manual'}`}
+          episodeTitle={episode.episodeTitle}
+          eras={episode.eras}
+          models={episode.models}
+          autoScroll={scriptPlaying}
+          autoScrollDurationMs={
+            speed === 2
+              ? Math.round((storyShots[scriptIndex]?.durationMs ?? 6000) * 0.55)
+              : (storyShots[scriptIndex]?.durationMs ?? 6000)
+          }
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'loadJson' && (
+        <LoadEpisodeModal
+          currentEpisode={episode}
+          onLoadEpisode={handleLoadEpisode}
+          onLoadStoryScript={handleLoadStoryScript}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <StageErrorBoundary>
+      <AppInner />
+    </StageErrorBoundary>
+  );
+}
