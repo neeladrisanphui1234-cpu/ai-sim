@@ -29,19 +29,15 @@ export interface VideoRecorderMetadata {
   voiceoverFile: string | null;
 }
 
-function pickSupportedVideoFormat(): { mimeType: string; ext: 'mp4' | 'webm' } {
-  const candidates: Array<{ mimeType: string; ext: 'mp4' | 'webm' }> = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
-    { mimeType: 'video/mp4', ext: 'mp4' },
-    { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-    { mimeType: 'video/webm', ext: 'webm' },
-  ];
+function pickSupportedVideoFormat(hasAudio: boolean): { mimeType: string; ext: 'webm' } {
+  const candidates = hasAudio
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
 
   if (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function') {
-    for (const c of candidates) {
-      if (MediaRecorder.isTypeSupported(c.mimeType)) {
-        return c;
+    for (const mimeType of candidates) {
+      if (MediaRecorder.isTypeSupported(mimeType)) {
+        return { mimeType, ext: 'webm' };
       }
     }
   }
@@ -190,17 +186,18 @@ export class CanvasVideoRecorder {
       audioStream.getAudioTracks().forEach((t) => tracks.push(t));
     }
 
+    const hasAudioTracks = tracks.some((t) => t.kind === 'audio');
     const primaryVideoTrack = displayStream.getVideoTracks()[0];
     if (primaryVideoTrack && onStreamEnded) {
-      primaryVideoTrack.addEventListener('ended', () => {
+      primaryVideoTrack.onended = () => {
         if (!this.stopped) {
           onStreamEnded();
         }
-      });
+      };
     }
 
     this.combinedStream = new MediaStream(tracks);
-    const picked = pickSupportedVideoFormat();
+    const picked = pickSupportedVideoFormat(hasAudioTracks);
     this.mimeType = picked.mimeType;
     this.ext = picked.ext;
     this.metadata = metadata;
@@ -229,7 +226,7 @@ export class CanvasVideoRecorder {
     };
 
     try {
-      this.mediaRecorder.start(250);
+      this.mediaRecorder.start(1000);
     } catch (err) {
       console.warn('[VideoRecorder] Failed to start MediaRecorder:', err);
       this.displayStream.getTracks().forEach((t) => {
@@ -283,7 +280,7 @@ export class CanvasVideoRecorder {
           // Ignore track stop failure
         }
       });
-      this.combinedStream.getVideoTracks().forEach((t) => {
+      this.combinedStream.getTracks().forEach((t) => {
         try {
           t.stop();
         } catch {
@@ -291,13 +288,17 @@ export class CanvasVideoRecorder {
         }
       });
 
-      const outputMime =
-        this.mediaRecorder.mimeType ||
-        this.mimeType ||
-        (this.ext === 'mp4' ? 'video/mp4' : 'video/webm');
+      const outputMime = this.mediaRecorder.mimeType || this.mimeType || 'video/webm';
       const videoBlob = new Blob(this.chunks, { type: outputMime });
+      console.info(
+        `[VideoRecorder] Finalized ${videoFilename}: chunks=${this.chunks.length}, bytes=${videoBlob.size}, mime=${outputMime}`,
+      );
       if (videoBlob.size > 0) {
         triggerBlobDownload(videoBlob, videoFilename);
+      } else {
+        console.warn(
+          `[VideoRecorder] Recorded blob size is 0 bytes (chunks=${this.chunks.length}); skipping empty download.`,
+        );
       }
 
       const eventLogPayload: EventLogSessionPayload = {

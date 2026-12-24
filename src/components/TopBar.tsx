@@ -331,6 +331,40 @@ export function TopBar({
               </span>
             </button>
 
+            {/* Record & Play Script (calls getDisplayMedia directly on click) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (isRecordingVideo) {
+                  onStopRecordVideo();
+                } else {
+                  onStartRecordVideo('script');
+                }
+              }}
+              title="Capture current tab (HTML overlays + 3D + audio) and auto-play Story Script from Shot 1"
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                isRecordingVideo
+                  ? 'bg-red-600 border-red-400 text-white'
+                  : 'bg-rose-950/70 border-rose-500/70 text-rose-100 hover:bg-rose-600/80 hover:text-white'
+              }`}
+            >
+              {isRecordingVideo ? (
+                <>
+                  <Square className="w-3 h-3 fill-current" />
+                  <span className="font-mono tabular-nums">
+                    Stop {Math.floor(recordingElapsedSec / 60)}:
+                    {String(Math.floor(recordingElapsedSec % 60)).padStart(2, '0')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Video className="w-3.5 h-3.5 text-rose-300" />
+                  <span className="hidden xl:inline">Record &amp; Play Script</span>
+                  <span className="xl:hidden">Rec Script</span>
+                </>
+              )}
+            </button>
+
             {/* Auto-Play Movie Mode (M) */}
             <button
               type="button"
@@ -414,7 +448,7 @@ export function TopBar({
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
-                  All 3
+                  All {models.length >= 4 ? 4 : 3}
                 </button>
                 <button
                   type="button"

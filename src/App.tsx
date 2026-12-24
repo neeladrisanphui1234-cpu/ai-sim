@@ -151,7 +151,9 @@ function AppInner() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<DioramaStage | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
+  const recordDelayTimerRef = useRef<number | null>(null);
   const recordEraStartIdxRef = useRef<number>(0);
   const recordPlaybackSeenRef = useRef<boolean>(false);
   const prevEraRef = useRef(0);
@@ -1109,6 +1111,10 @@ function AppInner() {
   );
 
   const stopVideoRecording = useCallback(() => {
+    if (recordDelayTimerRef.current !== null) {
+      window.clearTimeout(recordDelayTimerRef.current);
+      recordDelayTimerRef.current = null;
+    }
     setCleanRecordMode(false);
     const rec = recorderRef.current;
     if (!rec) return;
@@ -1146,8 +1152,12 @@ function AppInner() {
 
   const handleStartRecordVideo = useCallback(
     async (target: RecordModeTarget) => {
+      setRecordError(null);
       soundRef.current?.unlock();
-      if (target === 'script' && storyShots.length === 0) return;
+      if (target === 'script' && storyShots.length === 0) {
+        setRecordError('Error: No Story Script shots are loaded to record.');
+        return;
+      }
 
       if (recorderRef.current) {
         stopVideoRecording();
@@ -1155,6 +1165,7 @@ function AppInner() {
 
       try {
         const audioStream = soundRef.current?.getRecordingAudioStream() ?? null;
+        // Called immediately inside click handler to preserve browser user-gesture rules
         const recorder = await CanvasVideoRecorder.start(
           audioStream,
           {
@@ -1163,7 +1174,7 @@ function AppInner() {
             voiceoverFile: voiceoverFileName,
           },
           () => {
-            // Browser native "Stop sharing" clicked -> cleanly stop & restore full UI
+            // Browser native "Stop sharing" bar clicked -> cleanly stop & restore full UI
             handleStopRecordVideo();
           },
         );
@@ -1185,8 +1196,16 @@ function AppInner() {
           setIsPlaying(false);
           setOverlay('none');
           setActiveChart(null);
-          setScriptIndex(0);
-          setScriptPlaying(true);
+          if (recordDelayTimerRef.current !== null) {
+            window.clearTimeout(recordDelayTimerRef.current);
+          }
+          // Wait ~300ms so the first captured frame is clean before Shot 1 fires
+          recordDelayTimerRef.current = window.setTimeout(() => {
+            recordDelayTimerRef.current = null;
+            if (!recorderRef.current) return;
+            setScriptIndex(0);
+            setScriptPlaying(true);
+          }, 300);
         } else {
           recordEraStartIdxRef.current = eraIndex;
           setScriptPlaying(false);
@@ -1197,7 +1216,14 @@ function AppInner() {
           enterMovieStep(0, eraIndex);
         }
       } catch (err) {
-        console.warn('[RecordVideo] Recording cancelled or unavailable:', err);
+        const errName =
+          err instanceof Error && err.name ? err.name : 'RecordingError';
+        const errMessage =
+          err instanceof Error && err.message
+            ? err.message
+            : String(err ?? 'Tab capture failed or was cancelled.');
+        console.warn(`[RecordVideo] ${errName}: ${errMessage}`, err);
+        setRecordError(`${errName}: ${errMessage}`);
         recorderRef.current = null;
         setCleanRecordMode(false);
         setRecordingTarget(null);
@@ -1345,7 +1371,9 @@ function AppInner() {
         e.preventDefault();
         setIsMuted((m) => !m);
       } else if (e.key === 'Escape') {
-        if (cleanRecordMode) {
+        if (recordingTarget !== null) {
+          handleStopRecordVideo();
+        } else if (cleanRecordMode) {
           setCleanRecordMode(false);
         } else if (scriptPlaying) {
           clearCornerDiceChoreography();
@@ -1414,6 +1442,7 @@ function AppInner() {
     handleTogglePlay,
     handlePrevEra,
     handleNextEra,
+    handleStopRecordVideo,
     clearCornerDiceChoreography,
   ]);
 
@@ -1517,6 +1546,28 @@ function AppInner() {
               <span>Show UI (H)</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Clear on-screen recording error banner (never silently fail) */}
+      {recordError && (
+        <div
+          role="alert"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92%] flex items-start justify-between gap-3 rounded-xl border border-rose-500/70 bg-[#1c0d12]/95 backdrop-blur-md px-4 py-2.5 text-xs text-rose-100 shadow-2xl"
+        >
+          <div className="min-w-0">
+            <span className="font-mono font-bold uppercase tracking-wider text-rose-300 mr-2">
+              Recording Failed
+            </span>
+            <span className="break-words">{recordError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecordError(null)}
+            className="shrink-0 rounded-md border border-rose-400/40 px-2 py-0.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 transition-colors"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
