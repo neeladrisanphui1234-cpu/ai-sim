@@ -91,6 +91,14 @@ export interface RegionThemePalette {
   borderAccentColor: string;
 }
 
+export interface RegionDecisionMemo {
+  era: number;
+  date: string;
+  decision: string;
+  memo: string;
+  highlight: string;
+}
+
 export interface RegionConfig {
   id: string;
   displayName: string;
@@ -100,6 +108,7 @@ export interface RegionConfig {
   startingBaseline: RegionStartingBaseline;
   eras: RegionEraMetadata[];
   realHistoryBenchmark: RegionRealHistoryBenchmark;
+  decisionMemos?: Record<string, RegionDecisionMemo[]>;
   metricLabels: RegionMetricLabels;
   theme: RegionThemePalette;
   defaultWorldPresetId?: string;

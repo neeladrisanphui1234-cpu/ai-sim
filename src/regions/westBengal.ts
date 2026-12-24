@@ -6,6 +6,7 @@ import {
   WEST_BENGAL_XZ,
 } from '../three/bengalGeo';
 import { DEFAULT_METRIC_LABELS, RegionConfig } from './types';
+import { WEST_BENGAL_MEMOS } from './westBengalMemos';
 
 export const WEST_BENGAL_REGION: RegionConfig = {
   id: 'westBengal',
@@ -14,6 +15,7 @@ export const WEST_BENGAL_REGION: RegionConfig = {
   timeframeLabel: '1947–2026',
   defaultWorldPresetId: 'bengal',
   metricLabels: { ...DEFAULT_METRIC_LABELS },
+  decisionMemos: WEST_BENGAL_MEMOS,
   theme: {
     waterColor: 0x0891b2,
     riverBedColor: 0x0b2533,

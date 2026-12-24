@@ -1942,14 +1942,23 @@ function AppInner() {
         )}
 
         {/* Highlighted Reasoning Memo Overlay (warm paper card + animated yellow sweep) */}
-        {showMemo && overlay === 'none' && (focusedModel || streetModel) && (
-          <ReasoningMemoOverlay
-            model={focusedModel || streetModel!}
-            eraLabel={currentEraLabel}
-            eraIndex={eraIndex}
-            onClose={() => setShowMemo(false)}
-          />
-        )}
+        {showMemo && overlay === 'none' && (focusedModel || streetModel) && (() => {
+          const memoModel = focusedModel || streetModel!;
+          const modelMemos = region.decisionMemos?.[memoModel.id];
+          const memoEntry =
+            modelMemos?.find((m) => m.era === eraIndex + 1) ??
+            modelMemos?.[eraIndex] ??
+            null;
+          return (
+            <ReasoningMemoOverlay
+              model={memoModel}
+              eraLabel={currentEraLabel}
+              eraIndex={eraIndex}
+              memoEntry={memoEntry}
+              onClose={() => setShowMemo(false)}
+            />
+          );
+        })()}
 
         {/* 16:9 Documentary Chart Overlay Card (Budget / Compare / Race) */}
         {activeChart && overlay === 'none' && (
