@@ -314,6 +314,198 @@ export type DataSlideSpec =
   | TimelineSpanDataSlide
   | CompareBarsDataSlide;
 
+/* === Tactile 2D Documentary Overlay Kit Types (all optional on StoryShot) === */
+export interface YearDialWipeSpec {
+  year: string | number;
+  title: string;
+  subtitle?: string;
+  color?: string;
+}
+
+export interface PaperCardGradeItem {
+  label: string;
+  grade: string;
+  score?: number | string;
+  note?: string;
+  color?: string;
+}
+
+export interface PaperCardSpec {
+  variant: 'rule' | 'forecast' | 'checklist' | 'report_card';
+  title: string;
+  badge?: string;
+  body?: string;
+  highlight?: string;
+  items?: string[];
+  grades?: PaperCardGradeItem[];
+  footer?: string;
+  accentColor?: string;
+}
+
+export interface ChatBubbleSpec {
+  sender: string;
+  responder: string;
+  prompt: string;
+  reply: string;
+  channelLabel?: string;
+  timestamp?: string;
+  accentColor?: string;
+  side?: 'left' | 'right';
+  replyDelayMs?: number;
+}
+
+export interface ArcGaugeSpec {
+  label: string;
+  value: number;
+  fromValue?: number;
+  min?: number;
+  max?: number;
+  unit?: string;
+  delta?: number;
+  dangerThreshold?: number;
+  dangerLabel?: string;
+  invertDanger?: boolean;
+  color?: string;
+  position?: 'top-right' | 'top-left' | 'center';
+}
+
+export interface ChanceRollSpec {
+  title: string;
+  successPct: number;
+  rollValue: number;
+  outcomeLabel?: string;
+  isSuccess?: boolean;
+}
+
+export interface OdometerBadgeSpec {
+  label: string;
+  value: number;
+  from?: number;
+  prefix?: string;
+  suffix?: string;
+  decimals?: number;
+  sublabel?: string;
+  color?: string;
+  durationMs?: number;
+  position?: 'top-left' | 'top-right' | 'bottom-left';
+}
+
+export interface FlipCalendarSpec {
+  month: string;
+  day?: number | string;
+  year: number | string;
+  eventLabel?: string;
+  accentColor?: string;
+  position?: 'top-left' | 'top-right';
+}
+
+export interface SlamStampSpec {
+  text: string;
+  subtext?: string;
+  color?: string;
+  position?: 'center' | 'top-right' | 'bottom-right';
+}
+
+export interface ScoreboardRowSpec {
+  label: string;
+  score: number;
+  delta?: number;
+  color?: string;
+}
+
+export interface CompactScoreboardSpec {
+  title?: string;
+  badge?: string;
+  metricLabel?: string;
+  rows?: ScoreboardRowSpec[];
+}
+
+/* === Comic / Editorial Documentary Overlays (clock-locked to shotProgress) === */
+export interface CutawayPlateSpec {
+  imageUrl?: string;
+  plate?: string;
+  captionTag?: string;
+  speechBox?: string;
+  speaker?: string;
+  panDirection?: 'in' | 'out' | 'left' | 'right';
+  accentColor?: string;
+}
+
+export interface HeadlineCardSpec {
+  masthead?: string;
+  date: string;
+  headline: string;
+  subhead?: string;
+  edition?: string;
+  accentColor?: string;
+}
+
+export interface SplitCompareItem {
+  faction: string;
+  archetype?: string;
+  color?: string;
+  stance: string;
+  shortQuote: string;
+  deltaLabel?: string;
+}
+
+export interface SplitCompareSpec {
+  title: string;
+  badge?: string;
+  items: SplitCompareItem[];
+}
+
+/* === Lightweight Seek-Synced 2D SVG Map-Event Overlay Types === */
+export interface MapEventPulseRing {
+  kind: 'pulse_ring';
+  x: number;
+  y: number;
+  color?: string;
+  label?: string;
+  radius?: number;
+}
+
+export interface MapEventArrowArc {
+  kind: 'arrow_arc';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  label?: string;
+  curve?: number;
+  dashed?: boolean;
+}
+
+export interface MapEventRegionHighlight {
+  kind: 'region_highlight';
+  points?: [number, number][];
+  x?: number;
+  y?: number;
+  radius?: number;
+  color?: string;
+  label?: string;
+}
+
+export interface MapEventPinPop {
+  kind: 'pin_pop';
+  x: number;
+  y: number;
+  color?: string;
+  label?: string;
+}
+
+export type MapEventPrimitive =
+  | MapEventPulseRing
+  | MapEventArrowArc
+  | MapEventRegionHighlight
+  | MapEventPinPop;
+
+export interface MapEventSpec {
+  dimBackground?: number;
+  events: MapEventPrimitive[];
+}
+
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
 
 export type ForkCueId =
@@ -423,9 +615,23 @@ export interface StoryShot {
   borderEvent?: string;
   dataSlide?: DataSlideSpec;
   callout?: FloatingCalloutSpec;
+  floatingCallout?: FloatingCalloutSpec;
+  mapEvent?: MapEventSpec;
   hudMode?: HudMode;
   lineupMetric?: LineupMetric;
   lightingPreset?: LightingPreset;
+  yearDial?: YearDialWipeSpec;
+  paperCard?: PaperCardSpec;
+  chatBubble?: ChatBubbleSpec;
+  arcGauge?: ArcGaugeSpec;
+  chanceRoll?: ChanceRollSpec;
+  odometer?: OdometerBadgeSpec;
+  flipCalendar?: FlipCalendarSpec;
+  slamStamp?: SlamStampSpec;
+  scoreboard?: CompactScoreboardSpec;
+  cutawayPlate?: CutawayPlateSpec;
+  headlineCard?: HeadlineCardSpec;
+  splitCompare?: SplitCompareSpec;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -792,8 +998,14 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
               : undefined;
 
   let callout: FloatingCalloutSpec | undefined;
-  if (obj.callout && typeof obj.callout === 'object') {
-    const co = obj.callout as Record<string, unknown>;
+  const rawCalloutObj =
+    obj.callout && typeof obj.callout === 'object'
+      ? obj.callout
+      : obj.floatingCallout && typeof obj.floatingCallout === 'object'
+        ? obj.floatingCallout
+        : null;
+  if (rawCalloutObj) {
+    const co = rawCalloutObj as Record<string, unknown>;
     const title = typeof co.title === 'string' ? co.title.trim() : '';
     if (title) {
       const rawStats = Array.isArray(co.stats) ? co.stats : [];
@@ -932,6 +1144,401 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     }
   }
 
+  const strOpt = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim() : undefined;
+  const finNum = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+  let yearDial: YearDialWipeSpec | undefined;
+  if (obj.yearDial && typeof obj.yearDial === 'object') {
+    const yd = obj.yearDial as Record<string, unknown>;
+    const yr =
+      typeof yd.year === 'number' && Number.isFinite(yd.year)
+        ? yd.year
+        : strOpt(yd.year);
+    const title = strOpt(yd.title);
+    if (yr !== undefined && title) {
+      yearDial = {
+        year: yr,
+        title,
+        ...(strOpt(yd.subtitle) ? { subtitle: strOpt(yd.subtitle) } : {}),
+        ...(strOpt(yd.color) ? { color: strOpt(yd.color) } : {}),
+      };
+    }
+  }
+
+  let paperCard: PaperCardSpec | undefined;
+  if (obj.paperCard && typeof obj.paperCard === 'object') {
+    const pc = obj.paperCard as Record<string, unknown>;
+    const rawVar = strOpt(pc.variant)?.toLowerCase();
+    const variant: PaperCardSpec['variant'] | undefined =
+      rawVar === 'rule' ||
+      rawVar === 'forecast' ||
+      rawVar === 'checklist' ||
+      rawVar === 'report_card'
+        ? rawVar
+        : undefined;
+    const title = strOpt(pc.title);
+    if (variant && title) {
+      const items = Array.isArray(pc.items)
+        ? pc.items.filter((i): i is string => typeof i === 'string' && i.trim().length > 0).map((i) => i.trim()).slice(0, 6)
+        : undefined;
+      const grades = Array.isArray(pc.grades)
+        ? pc.grades
+            .filter((g): g is Record<string, unknown> => Boolean(g && typeof g === 'object'))
+            .map((g) => ({
+              label: strOpt(g.label) ?? '',
+              grade: strOpt(g.grade) ?? '',
+              ...(finNum(g.score) !== undefined || strOpt(g.score)
+                ? { score: finNum(g.score) ?? strOpt(g.score) }
+                : {}),
+              ...(strOpt(g.note) ? { note: strOpt(g.note) } : {}),
+              ...(strOpt(g.color) ? { color: strOpt(g.color) } : {}),
+            }))
+            .filter((g) => g.label && g.grade)
+            .slice(0, 4)
+        : undefined;
+      paperCard = {
+        variant,
+        title,
+        ...(strOpt(pc.badge) ? { badge: strOpt(pc.badge) } : {}),
+        ...(strOpt(pc.body) ? { body: strOpt(pc.body) } : {}),
+        ...(strOpt(pc.highlight) ? { highlight: strOpt(pc.highlight) } : {}),
+        ...(items && items.length > 0 ? { items } : {}),
+        ...(grades && grades.length > 0 ? { grades } : {}),
+        ...(strOpt(pc.footer) ? { footer: strOpt(pc.footer) } : {}),
+        ...(strOpt(pc.accentColor) ? { accentColor: strOpt(pc.accentColor) } : {}),
+      };
+    }
+  }
+
+  let chatBubble: ChatBubbleSpec | undefined;
+  if (obj.chatBubble && typeof obj.chatBubble === 'object') {
+    const cb = obj.chatBubble as Record<string, unknown>;
+    const prompt = strOpt(cb.prompt);
+    const reply = strOpt(cb.reply);
+    if (prompt && reply) {
+      chatBubble = {
+        sender: strOpt(cb.sender) ?? 'MINISTER',
+        responder: strOpt(cb.responder) ?? 'AI CABINET',
+        prompt,
+        reply,
+        ...(strOpt(cb.channelLabel) ? { channelLabel: strOpt(cb.channelLabel) } : {}),
+        ...(strOpt(cb.timestamp) ? { timestamp: strOpt(cb.timestamp) } : {}),
+        ...(strOpt(cb.accentColor) ? { accentColor: strOpt(cb.accentColor) } : {}),
+        ...(cb.side === 'left' || cb.side === 'right' ? { side: cb.side } : {}),
+        ...(finNum(cb.replyDelayMs) !== undefined ? { replyDelayMs: finNum(cb.replyDelayMs) } : {}),
+      };
+    }
+  }
+
+  let arcGauge: ArcGaugeSpec | undefined;
+  if (obj.arcGauge && typeof obj.arcGauge === 'object') {
+    const ag = obj.arcGauge as Record<string, unknown>;
+    const label = strOpt(ag.label);
+    const value = finNum(ag.value);
+    if (label && value !== undefined) {
+      arcGauge = {
+        label,
+        value,
+        ...(finNum(ag.fromValue) !== undefined ? { fromValue: finNum(ag.fromValue) } : {}),
+        ...(finNum(ag.min) !== undefined ? { min: finNum(ag.min) } : {}),
+        ...(finNum(ag.max) !== undefined ? { max: finNum(ag.max) } : {}),
+        ...(strOpt(ag.unit) ? { unit: strOpt(ag.unit) } : {}),
+        ...(finNum(ag.delta) !== undefined ? { delta: finNum(ag.delta) } : {}),
+        ...(finNum(ag.dangerThreshold) !== undefined
+          ? { dangerThreshold: finNum(ag.dangerThreshold) }
+          : {}),
+        ...(strOpt(ag.dangerLabel) ? { dangerLabel: strOpt(ag.dangerLabel) } : {}),
+        ...(typeof ag.invertDanger === 'boolean' ? { invertDanger: ag.invertDanger } : {}),
+        ...(strOpt(ag.color) ? { color: strOpt(ag.color) } : {}),
+        ...(ag.position === 'top-right' || ag.position === 'top-left' || ag.position === 'center'
+          ? { position: ag.position }
+          : {}),
+      };
+    }
+  }
+
+  let chanceRoll: ChanceRollSpec | undefined;
+  if (obj.chanceRoll && typeof obj.chanceRoll === 'object') {
+    const cr = obj.chanceRoll as Record<string, unknown>;
+    const title = strOpt(cr.title);
+    const successPct = finNum(cr.successPct);
+    const rollValue = finNum(cr.rollValue);
+    if (title && successPct !== undefined && rollValue !== undefined) {
+      chanceRoll = {
+        title,
+        successPct,
+        rollValue,
+        ...(strOpt(cr.outcomeLabel) ? { outcomeLabel: strOpt(cr.outcomeLabel) } : {}),
+        ...(typeof cr.isSuccess === 'boolean' ? { isSuccess: cr.isSuccess } : {}),
+      };
+    }
+  }
+
+  let odometer: OdometerBadgeSpec | undefined;
+  if (obj.odometer && typeof obj.odometer === 'object') {
+    const od = obj.odometer as Record<string, unknown>;
+    const label = strOpt(od.label);
+    const value = finNum(od.value);
+    if (label && value !== undefined) {
+      odometer = {
+        label,
+        value,
+        ...(finNum(od.from) !== undefined ? { from: finNum(od.from) } : {}),
+        ...(strOpt(od.prefix) ? { prefix: strOpt(od.prefix) } : {}),
+        ...(strOpt(od.suffix) ? { suffix: strOpt(od.suffix) } : {}),
+        ...(finNum(od.decimals) !== undefined ? { decimals: Math.max(0, Math.min(3, Math.round(finNum(od.decimals)!))) } : {}),
+        ...(strOpt(od.sublabel) ? { sublabel: strOpt(od.sublabel) } : {}),
+        ...(strOpt(od.color) ? { color: strOpt(od.color) } : {}),
+        ...(finNum(od.durationMs) !== undefined ? { durationMs: finNum(od.durationMs) } : {}),
+        ...(od.position === 'top-left' || od.position === 'top-right' || od.position === 'bottom-left'
+          ? { position: od.position }
+          : {}),
+      };
+    }
+  }
+
+  let flipCalendar: FlipCalendarSpec | undefined;
+  if (obj.flipCalendar && typeof obj.flipCalendar === 'object') {
+    const fc = obj.flipCalendar as Record<string, unknown>;
+    const month = strOpt(fc.month);
+    const year = finNum(fc.year) ?? strOpt(fc.year);
+    if (month && year !== undefined) {
+      flipCalendar = {
+        month,
+        year,
+        ...(finNum(fc.day) !== undefined || strOpt(fc.day)
+          ? { day: finNum(fc.day) ?? strOpt(fc.day) }
+          : {}),
+        ...(strOpt(fc.eventLabel) ? { eventLabel: strOpt(fc.eventLabel) } : {}),
+        ...(strOpt(fc.accentColor) ? { accentColor: strOpt(fc.accentColor) } : {}),
+        ...(fc.position === 'top-left' || fc.position === 'top-right'
+          ? { position: fc.position }
+          : {}),
+      };
+    }
+  }
+
+  let slamStamp: SlamStampSpec | undefined;
+  if (obj.slamStamp && typeof obj.slamStamp === 'object') {
+    const ss = obj.slamStamp as Record<string, unknown>;
+    const text = strOpt(ss.text);
+    if (text) {
+      slamStamp = {
+        text,
+        ...(strOpt(ss.subtext) ? { subtext: strOpt(ss.subtext) } : {}),
+        ...(strOpt(ss.color) ? { color: strOpt(ss.color) } : {}),
+        ...(ss.position === 'center' || ss.position === 'top-right' || ss.position === 'bottom-right'
+          ? { position: ss.position }
+          : {}),
+      };
+    }
+  }
+
+  let scoreboard: CompactScoreboardSpec | undefined;
+  if (obj.scoreboard && typeof obj.scoreboard === 'object') {
+    const sb = obj.scoreboard as Record<string, unknown>;
+    const rawRows = Array.isArray(sb.rows) ? sb.rows : [];
+    const rows: ScoreboardRowSpec[] = rawRows
+      .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+      .map((r) => ({
+        label: strOpt(r.label) ?? '',
+        score: finNum(r.score) ?? 0,
+        ...(finNum(r.delta) !== undefined ? { delta: finNum(r.delta) } : {}),
+        ...(strOpt(r.color) ? { color: strOpt(r.color) } : {}),
+      }))
+      .filter((r) => r.label)
+      .slice(0, 4);
+    scoreboard = {
+      ...(strOpt(sb.title) ? { title: strOpt(sb.title) } : {}),
+      ...(strOpt(sb.badge) ? { badge: strOpt(sb.badge) } : {}),
+      ...(strOpt(sb.metricLabel) ? { metricLabel: strOpt(sb.metricLabel) } : {}),
+      ...(rows.length > 0 ? { rows } : {}),
+    };
+  }
+
+  let mapEvent: MapEventSpec | undefined;
+  if (obj.mapEvent && typeof obj.mapEvent === 'object') {
+    const me = obj.mapEvent as Record<string, unknown>;
+    const clamp100 = (n: number) => Math.max(0, Math.min(100, n));
+    const rawDim = finNum(me.dimBackground);
+    const dimBackground =
+      rawDim !== undefined ? Math.max(0, Math.min(0.55, rawDim)) : undefined;
+    const rawList = Array.isArray(me.events)
+      ? me.events
+      : Array.isArray(me.items)
+        ? me.items
+        : Array.isArray(me.primitives)
+          ? me.primitives
+          : [];
+    const events: MapEventPrimitive[] = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const ev = item as Record<string, unknown>;
+      const rawKind = (strOpt(ev.kind) ?? strOpt(ev.type) ?? '').toLowerCase();
+      const color = strOpt(ev.color);
+      const label = strOpt(ev.label);
+      if (rawKind === 'pulse_ring') {
+        const x = finNum(ev.x);
+        const y = finNum(ev.y);
+        if (x !== undefined && y !== undefined) {
+          events.push({
+            kind: 'pulse_ring',
+            x: clamp100(x),
+            y: clamp100(y),
+            ...(color ? { color } : {}),
+            ...(label ? { label } : {}),
+            ...(finNum(ev.radius) !== undefined
+              ? { radius: Math.max(3, Math.min(35, finNum(ev.radius)!)) }
+              : {}),
+          });
+        }
+      } else if (rawKind === 'arrow_arc') {
+        const x1 = finNum(ev.x1);
+        const y1 = finNum(ev.y1);
+        const x2 = finNum(ev.x2);
+        const y2 = finNum(ev.y2);
+        if (x1 !== undefined && y1 !== undefined && x2 !== undefined && y2 !== undefined) {
+          events.push({
+            kind: 'arrow_arc',
+            x1: clamp100(x1),
+            y1: clamp100(y1),
+            x2: clamp100(x2),
+            y2: clamp100(y2),
+            ...(color ? { color } : {}),
+            ...(label ? { label } : {}),
+            ...(finNum(ev.curve) !== undefined
+              ? { curve: Math.max(-40, Math.min(40, finNum(ev.curve)!)) }
+              : {}),
+            ...(typeof ev.dashed === 'boolean' ? { dashed: ev.dashed } : {}),
+          });
+        }
+      } else if (rawKind === 'region_highlight') {
+        const rawPts = Array.isArray(ev.points) ? ev.points : [];
+        const points: [number, number][] = rawPts
+          .filter((p): p is [number, number] =>
+            Array.isArray(p) &&
+            p.length >= 2 &&
+            typeof p[0] === 'number' &&
+            Number.isFinite(p[0]) &&
+            typeof p[1] === 'number' &&
+            Number.isFinite(p[1]),
+          )
+          .map((p) => [clamp100(p[0]), clamp100(p[1])]);
+        const cx = finNum(ev.x);
+        const cy = finNum(ev.y);
+        if (points.length >= 3 || (cx !== undefined && cy !== undefined)) {
+          events.push({
+            kind: 'region_highlight',
+            ...(points.length >= 3 ? { points } : {}),
+            ...(cx !== undefined ? { x: clamp100(cx) } : {}),
+            ...(cy !== undefined ? { y: clamp100(cy) } : {}),
+            ...(finNum(ev.radius) !== undefined
+              ? { radius: Math.max(3, Math.min(45, finNum(ev.radius)!)) }
+              : {}),
+            ...(color ? { color } : {}),
+            ...(label ? { label } : {}),
+          });
+        }
+      } else if (rawKind === 'pin_pop') {
+        const x = finNum(ev.x);
+        const y = finNum(ev.y);
+        if (x !== undefined && y !== undefined) {
+          events.push({
+            kind: 'pin_pop',
+            x: clamp100(x),
+            y: clamp100(y),
+            ...(color ? { color } : {}),
+            ...(label ? { label } : {}),
+          });
+        }
+      }
+    }
+    if (events.length > 0) {
+      mapEvent = {
+        ...(dimBackground !== undefined ? { dimBackground } : {}),
+        events,
+      };
+    }
+  }
+
+  let cutawayPlate: CutawayPlateSpec | undefined;
+  if (obj.cutawayPlate && typeof obj.cutawayPlate === 'object') {
+    const cp = obj.cutawayPlate as Record<string, unknown>;
+    const rawPlate = strOpt(cp.plate);
+    const rawImg = strOpt(cp.imageUrl) ?? strOpt(cp.src);
+    const resolvedPlateUrl =
+      rawImg ??
+      (rawPlate
+        ? rawPlate.startsWith('/') || /^https?:\/\//i.test(rawPlate)
+          ? rawPlate
+          : `/plates/${rawPlate}`
+        : undefined);
+    const captionTag = strOpt(cp.captionTag);
+    const speechBox = strOpt(cp.speechBox);
+    const speaker = strOpt(cp.speaker);
+    const rawPan = strOpt(cp.panDirection)?.toLowerCase();
+    const panDirection: CutawayPlateSpec['panDirection'] =
+      rawPan === 'in' || rawPan === 'out' || rawPan === 'left' || rawPan === 'right'
+        ? rawPan
+        : undefined;
+    if (resolvedPlateUrl || rawPlate || captionTag || speechBox) {
+      cutawayPlate = {
+        ...(resolvedPlateUrl ? { imageUrl: resolvedPlateUrl } : {}),
+        ...(rawPlate ? { plate: rawPlate } : {}),
+        ...(captionTag ? { captionTag } : {}),
+        ...(speechBox ? { speechBox } : {}),
+        ...(speaker ? { speaker } : {}),
+        ...(panDirection ? { panDirection } : {}),
+        ...(strOpt(cp.accentColor) ? { accentColor: strOpt(cp.accentColor) } : {}),
+      };
+    }
+  }
+
+  let headlineCard: HeadlineCardSpec | undefined;
+  if (obj.headlineCard && typeof obj.headlineCard === 'object') {
+    const hc = obj.headlineCard as Record<string, unknown>;
+    const headline = strOpt(hc.headline);
+    const date = strOpt(hc.date);
+    if (headline && date) {
+      headlineCard = {
+        ...(strOpt(hc.masthead) ? { masthead: strOpt(hc.masthead) } : {}),
+        date,
+        headline,
+        ...(strOpt(hc.subhead) ? { subhead: strOpt(hc.subhead) } : {}),
+        ...(strOpt(hc.edition) ? { edition: strOpt(hc.edition) } : {}),
+        ...(strOpt(hc.accentColor) ? { accentColor: strOpt(hc.accentColor) } : {}),
+      };
+    }
+  }
+
+  let splitCompare: SplitCompareSpec | undefined;
+  if (obj.splitCompare && typeof obj.splitCompare === 'object') {
+    const sc = obj.splitCompare as Record<string, unknown>;
+    const title = strOpt(sc.title);
+    const rawItems = Array.isArray(sc.items) ? sc.items : [];
+    const items: SplitCompareItem[] = rawItems
+      .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+      .slice(0, 4)
+      .map((it) => ({
+        faction: strOpt(it.faction) ?? '',
+        ...(strOpt(it.archetype) ? { archetype: strOpt(it.archetype) } : {}),
+        ...(strOpt(it.color) ? { color: strOpt(it.color) } : {}),
+        stance: strOpt(it.stance) ?? '',
+        shortQuote: strOpt(it.shortQuote) ?? '',
+        ...(strOpt(it.deltaLabel) ? { deltaLabel: strOpt(it.deltaLabel) } : {}),
+      }))
+      .filter((it) => it.faction && (it.stance || it.shortQuote));
+    if (title && items.length >= 2) {
+      splitCompare = {
+        title,
+        ...(strOpt(sc.badge) ? { badge: strOpt(sc.badge) } : {}),
+        items,
+      };
+    }
+  }
+
   return {
     eraIndex,
     mode,
@@ -946,9 +1553,22 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(cutscene ? { cutscene } : {}),
     ...(dataSlide ? { dataSlide } : {}),
     ...(callout ? { callout } : {}),
+    ...(mapEvent ? { mapEvent } : {}),
     ...(hudMode ? { hudMode } : {}),
     ...(lineupMetric ? { lineupMetric } : {}),
     ...(lightingPreset ? { lightingPreset } : {}),
+    ...(yearDial ? { yearDial } : {}),
+    ...(paperCard ? { paperCard } : {}),
+    ...(chatBubble ? { chatBubble } : {}),
+    ...(arcGauge ? { arcGauge } : {}),
+    ...(chanceRoll ? { chanceRoll } : {}),
+    ...(odometer ? { odometer } : {}),
+    ...(flipCalendar ? { flipCalendar } : {}),
+    ...(slamStamp ? { slamStamp } : {}),
+    ...(scoreboard ? { scoreboard } : {}),
+    ...(cutawayPlate ? { cutawayPlate } : {}),
+    ...(headlineCard ? { headlineCard } : {}),
+    ...(splitCompare ? { splitCompare } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))

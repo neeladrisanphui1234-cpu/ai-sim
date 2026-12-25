@@ -78,6 +78,7 @@ interface SlabController {
   unrestLightMat: THREE.MeshStandardMaterial;
   steelMills: THREE.Group[];
   furnaceMats: THREE.MeshStandardMaterial[];
+  millWindowMats: THREE.MeshStandardMaterial[];
   techTowers: THREE.Group[];
   techWindowMats: THREE.MeshStandardMaterial[];
   fiberRouteMat: THREE.MeshStandardMaterial;
@@ -86,13 +87,17 @@ interface SlabController {
   smokePuffs: SmokePuff[];
   paddyPlots: THREE.Mesh[];
   paddyMat: THREE.MeshStandardMaterial;
+  farmlandMat: THREE.MeshStandardMaterial;
   embankments: THREE.Group;
   lanternPoints: THREE.Mesh[];
   portCranes: THREE.Group[];
   craneTurrets: THREE.Object3D[];
+  craneBeaconMats: THREE.MeshStandardMaterial[];
   containerStacks: THREE.Group[];
   barges: BargeActor[];
   riverCurve: THREE.CatmullRomCurve3;
+  bridgeGroup: THREE.Group;
+  bridgeLampMat: THREE.MeshStandardMaterial;
   wallGroup: THREE.Group;
   searchlights: THREE.Group[];
   // Procedural timelapse railways & InstancedMesh city growth
@@ -345,11 +350,46 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 function buildSteelMill(
   scaleFactor: number,
   chimneyScale: number,
+  modelId: string,
   furnaceMatsOut: THREE.MeshStandardMaterial[],
+  windowMatsOut: THREE.MeshStandardMaterial[],
 ): THREE.Group {
   const g = new THREE.Group();
-  const brickMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.25 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.62 });
+  const wallColor =
+    modelId === 'chatgpt'
+      ? 0xdbeafe
+      : modelId === 'claude'
+        ? 0x9a3412
+        : modelId === 'real'
+          ? 0x78716c
+          : 0x1e2430;
+  const trimColor =
+    modelId === 'chatgpt'
+      ? 0x1e3a8a
+      : modelId === 'claude'
+        ? 0x7c2d12
+        : modelId === 'real'
+          ? 0x292524
+          : 0x94a3b8;
+  const stripHex =
+    modelId === 'chatgpt'
+      ? 0x38bdf8
+      : modelId === 'claude'
+        ? 0xf59e0b
+        : modelId === 'real'
+          ? 0xd97706
+          : 0xef4444;
+
+  const brickMat = new THREE.MeshStandardMaterial({
+    color: wallColor,
+    roughness: modelId === 'chatgpt' || modelId === 'grok' ? 0.42 : 0.82,
+    metalness: modelId === 'chatgpt' ? 0.35 : modelId === 'grok' ? 0.62 : 0.14,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: trimColor,
+    roughness: 0.38,
+    metalness: modelId === 'grok' ? 0.8 : 0.45,
+  });
   const furnaceMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.8 });
   const coreMat = new THREE.MeshStandardMaterial({
     color: 0xf97316,
@@ -358,47 +398,125 @@ function buildSteelMill(
     roughness: 0.25,
     metalness: 0.1,
   });
+  const winMat = new THREE.MeshStandardMaterial({
+    color: stripHex,
+    emissive: stripHex,
+    emissiveIntensity: 1.15,
+    roughness: 0.22,
+    metalness: 0.35,
+  });
   furnaceMatsOut.push(coreMat);
+  windowMatsOut.push(winMat);
 
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.25, 0.34), brickMat);
-  hall.position.set(0, 0.125, 0);
+  // Multi-bay sawtooth factory hall (zero bare boxes)
+  const bays = 3;
+  const bayW = 0.165;
+  const totalW = bays * bayW;
+  const startX = -totalW / 2;
+  const wallH = 0.24;
+  const peakH = 0.345;
+  const depth = 0.34;
+
+  const sawShape = new THREE.Shape();
+  sawShape.moveTo(startX, 0);
+  sawShape.lineTo(startX, wallH);
+  for (let b = 0; b < bays; b++) {
+    const x0 = startX + b * bayW;
+    sawShape.lineTo(x0 + bayW * 0.28, peakH);
+    sawShape.lineTo(x0 + bayW, wallH);
+  }
+  sawShape.lineTo(startX + totalW, 0);
+  sawShape.closePath();
+
+  const hallGeo = new THREE.ExtrudeGeometry(sawShape, { depth, bevelEnabled: false });
+  hallGeo.translate(0, 0, -depth / 2);
+  const hall = new THREE.Mesh(hallGeo, brickMat);
   hall.castShadow = true;
   hall.receiveShadow = true;
   g.add(hall);
 
-  for (let i = -1; i <= 1; i++) {
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.13, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.05, 1, 1.9);
-    roof.position.set(i * 0.14, 0.3, 0);
-    roof.castShadow = true;
-    g.add(roof);
+  for (let b = 0; b < bays; b++) {
+    const x0 = startX + b * bayW;
+    const xPeak = x0 + bayW * 0.28;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, depth + 0.02), roofMat);
+    ridge.position.set(xPeak, peakH + 0.004, 0);
+    g.add(ridge);
+
+    const skylight = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.052, depth * 0.82), winMat);
+    skylight.position.set((x0 + xPeak) * 0.5, wallH + 0.052, 0);
+    skylight.rotation.z = -0.32;
+    g.add(skylight);
+
+    const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.02, wallH + 0.01, depth + 0.018), roofMat);
+    pilaster.position.set(x0, wallH / 2, 0);
+    g.add(pilaster);
   }
 
-  const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.32, 10), furnaceMat);
-  furnace.position.set(-0.15, 0.16, 0.19);
+  // Glowing horizontal strip windows across front facade
+  const frontStrip = new THREE.Mesh(new THREE.BoxGeometry(totalW * 0.88, 0.032, 0.015), winMat);
+  frontStrip.position.set(0, wallH * 0.56, depth / 2 + 0.006);
+  g.add(frontStrip);
+
+  if (modelId === 'chatgpt') {
+    const solarDeck = new THREE.Mesh(new THREE.BoxGeometry(totalW * 0.68, 0.014, depth * 0.45), winMat);
+    solarDeck.position.set(0, peakH + 0.02, 0);
+    solarDeck.rotation.x = 0.16;
+    g.add(solarDeck);
+  } else if (modelId === 'grok') {
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, totalW + 0.06, 8), roofMat);
+    conduit.rotation.z = Math.PI / 2;
+    conduit.position.set(0, wallH * 0.84, depth / 2 + 0.022);
+    g.add(conduit);
+  }
+
+  const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.108, 0.32, 10), furnaceMat);
+  furnace.position.set(-0.16, 0.16, 0.2);
   furnace.castShadow = true;
   g.add(furnace);
 
-  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), coreMat);
-  coreSphere.position.set(-0.15, 0.32, 0.19);
+  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), coreMat);
+  coreSphere.position.set(-0.16, 0.32, 0.2);
   g.add(coreSphere);
 
   const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 6, 12), coreMat);
   glowRing.rotation.x = Math.PI / 2;
-  glowRing.position.set(-0.15, 0.22, 0.19);
+  glowRing.position.set(-0.16, 0.22, 0.2);
   g.add(glowRing);
 
+  // Twin smokestacks with contrasting hazard bands
+  const hazardOrange = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+  });
+  const hazardWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+
   for (let s = 0; s < 2; s++) {
-    const h = (0.54 + s * 0.12) * chimneyScale;
-    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.052, h, 10), roofMat);
-    stack.position.set(0.12 + s * 0.11, h / 2, -0.08 + s * 0.07);
+    const h = (0.56 + s * 0.13) * chimneyScale;
+    const sx = 0.13 + s * 0.11;
+    const sz = -0.09 + s * 0.07;
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.054, h, 10), furnaceMat);
+    stack.position.set(sx, h / 2, sz);
     stack.castShadow = true;
     g.add(stack);
 
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.045, 10), coreMat);
-    band.position.set(stack.position.x, h - 0.09, stack.position.z);
-    g.add(band);
+    const hBand1 = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, h * 0.085, 10), hazardOrange);
+    hBand1.position.set(sx, h * 0.87, sz);
+    g.add(hBand1);
+
+    const hBand2 = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.04, h * 0.075, 10), hazardWhite);
+    hBand2.position.set(sx, h * 0.77, sz);
+    g.add(hBand2);
+
+    const hBand3 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.042, h * 0.075, 10), hazardOrange);
+    hBand3.position.set(sx, h * 0.67, sz);
+    g.add(hBand3);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.008, 6, 10), roofMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(sx, h, sz);
+    g.add(rim);
   }
 
   g.scale.setScalar(scaleFactor);
@@ -459,63 +577,108 @@ function buildTechTower(
   return g;
 }
 
-function buildPortCrane(): { crane: THREE.Group; turret: THREE.Object3D } {
+function buildPortCrane(
+  modelId: string,
+  beaconMatsOut: THREE.MeshStandardMaterial[],
+): { crane: THREE.Group; turret: THREE.Object3D } {
   const crane = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.55 });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.8 });
+  const craneColor =
+    modelId === 'chatgpt'
+      ? 0x0284c7
+      : modelId === 'claude'
+        ? 0xf59e0b
+        : modelId === 'real'
+          ? 0x64748b
+          : 0xdc2626;
+  const frameMat = new THREE.MeshStandardMaterial({ color: craneColor, roughness: 0.38, metalness: 0.52 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.8 });
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.8,
+    roughness: 0.2,
+  });
+  beaconMatsOut.push(beaconMat);
 
-  const legGeo = new THREE.BoxGeometry(0.026, 0.26, 0.026);
-  for (const lx of [-0.065, 0.065]) {
-    for (const lz of [-0.065, 0.065]) {
+  const legGeo = new THREE.BoxGeometry(0.028, 0.3, 0.028);
+  for (const lx of [-0.068, 0.068]) {
+    for (const lz of [-0.068, 0.068]) {
       const leg = new THREE.Mesh(legGeo, frameMat);
-      leg.position.set(lx, 0.13, lz);
+      leg.position.set(lx, 0.15, lz);
       leg.castShadow = true;
       crane.add(leg);
     }
+    // Cross-strut brace on portal legs
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.18, 0.015), darkMetal);
+    brace.position.set(lx, 0.16, 0);
+    brace.rotation.x = 0.55;
+    crane.add(brace);
   }
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.18), darkMetal);
-  deck.position.y = 0.26;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.04, 0.19), darkMetal);
+  deck.position.y = 0.3;
   crane.add(deck);
 
   const turret = new THREE.Group();
-  turret.position.y = 0.29;
+  turret.position.y = 0.33;
 
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.12), frameMat);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.09, 0.125), frameMat);
   cab.position.set(0, 0.045, -0.02);
   cab.castShadow = true;
   turret.add(cab);
 
-  const boom = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, 0.38), frameMat);
-  boom.position.set(0, 0.12, 0.12);
-  boom.rotation.x = -0.24;
+  const boom = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.44), frameMat);
+  boom.position.set(0, 0.135, 0.14);
+  boom.rotation.x = -0.26;
   boom.castShadow = true;
   turret.add(boom);
 
-  const weight = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 0.08), darkMetal);
-  weight.position.set(0, 0.07, -0.11);
+  const stay = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.28), darkMetal);
+  stay.position.set(0, 0.165, 0.09);
+  stay.rotation.x = 0.14;
+  turret.add(stay);
+
+  const weight = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.09), darkMetal);
+  weight.position.set(0, 0.075, -0.12);
   turret.add(weight);
 
-  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.18, 4), darkMetal);
-  cable.position.set(0, 0.07, 0.27);
-  turret.add(cable);
+  for (const cx of [-0.014, 0.014]) {
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.2, 4), darkMetal);
+    cable.position.set(cx, 0.08, 0.32);
+    turret.add(cable);
+  }
+  const spreader = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.016, 0.035), frameMat);
+  spreader.position.set(0, -0.02, 0.32);
+  turret.add(spreader);
+
+  const beaconBulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), beaconMat);
+  beaconBulb.position.set(0, 0.14, -0.03);
+  turret.add(beaconBulb);
 
   crane.add(turret);
   return { crane, turret };
 }
 
-function buildContainerStack(): THREE.Group {
+function buildContainerStack(modelId: string): THREE.Group {
   const g = new THREE.Group();
-  const colors = [0x0284c7, 0xd97706, 0x059669, 0xdc2626];
+  const leadAccent =
+    modelId === 'chatgpt'
+      ? 0x38bdf8
+      : modelId === 'claude'
+        ? 0xf59e0b
+        : modelId === 'real'
+          ? 0x94a3b8
+          : 0xef4444;
+  const colors = [leadAccent, 0x0284c7, 0xd97706, 0x059669, 0xdc2626];
   for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 2; col++) {
+    for (let col = 0; col < 3; col++) {
       const mat = new THREE.MeshStandardMaterial({
-        color: colors[(row * 2 + col) % colors.length],
-        roughness: 0.48,
+        color: colors[(row * 3 + col) % colors.length],
+        roughness: 0.45,
         metalness: 0.35,
       });
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.2), mat);
-      box.position.set((col - 0.5) * 0.12, 0.03 + row * 0.062, 0);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.055, 0.19), mat);
+      box.position.set((col - 1) * 0.105, 0.028 + row * 0.058, 0);
       box.castShadow = true;
       g.add(box);
     }
@@ -525,28 +688,87 @@ function buildContainerStack(): THREE.Group {
 
 function buildCargoBarge(accentHex: number): THREE.Group {
   const g = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.45 });
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.48, metalness: 0.45 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
   const deckMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.15 });
   const cargoMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.38, metalness: 0.35 });
+  const cargoAltMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42, metalness: 0.28 });
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.28), hullMat);
-  hull.position.y = 0.022;
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.02, 0.28), bootMat);
+  keel.position.y = 0.01;
+  g.add(keel);
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.28), hullMat);
+  hull.position.y = 0.032;
   hull.castShadow = true;
   g.add(hull);
 
-  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.09, 4), hullMat);
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.095, 4), hullMat);
   bow.rotation.x = Math.PI / 2;
   bow.rotation.z = Math.PI / 4;
-  bow.position.set(0, 0.022, 0.17);
+  bow.position.set(0, 0.03, 0.18);
   g.add(bow);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.055, 0.07), deckMat);
-  cabin.position.set(0, 0.065, -0.08);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.062, 0.072), deckMat);
+  cabin.position.set(0, 0.078, -0.085);
   g.add(cabin);
 
-  const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.045, 0.12), cargoMat);
-  cargo.position.set(0, 0.06, 0.03);
-  g.add(cargo);
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.045, 6), cargoMat);
+  funnel.position.set(0, 0.125, -0.1);
+  g.add(funnel);
+
+  const cargo1 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.044, 0.08), cargoMat);
+  cargo1.position.set(0, 0.07, 0.015);
+  g.add(cargo1);
+
+  const cargo2 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.038, 0.072), cargoAltMat);
+  cargo2.position.set(0, 0.068, 0.1);
+  g.add(cargo2);
+
+  return g;
+}
+
+function buildSlabRiverBridge(
+  modelId: string,
+  lampMat: THREE.MeshStandardMaterial,
+): THREE.Group {
+  const g = new THREE.Group();
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72, metalness: 0.16 });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: modelId === 'chatgpt' ? 0x1e40af : modelId === 'claude' ? 0x7c2d12 : 0x334155,
+    roughness: 0.42,
+    metalness: 0.68,
+  });
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.13), deckMat);
+  deck.position.y = 0.085;
+  deck.castShadow = true;
+  g.add(deck);
+
+  for (const px of [-0.14, 0.14]) {
+    const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 0.09, 6), deckMat);
+    pier.position.set(px, 0.04, 0);
+    g.add(pier);
+  }
+
+  for (const sz of [-0.058, 0.058]) {
+    const topChord = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.015, 0.015), steelMat);
+    topChord.position.set(0, 0.165, sz);
+    g.add(topChord);
+
+    for (const ax of [-0.12, 0.12]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.09, 0.014), steelMat);
+      strut.position.set(ax, 0.125, sz);
+      strut.rotation.z = ax < 0 ? -0.42 : 0.42;
+      g.add(strut);
+    }
+  }
+
+  for (const lx of [-0.11, 0.11]) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), lampMat);
+    lamp.position.set(lx, 0.185, 0);
+    g.add(lamp);
+  }
 
   return g;
 }
@@ -678,6 +900,7 @@ export class DioramaStage {
   private lineupMetric: LineupMetric = 'avg';
   private lineupScene: THREE.Scene | null = null;
   private lineupCamera: THREE.PerspectiveCamera | null = null;
+  private lineupCamCurrent = new THREE.Vector3(0, 4.18, 13.65);
   private lineupFloorMat: THREE.MeshStandardMaterial | null = null;
   private lineupColumns: {
     id: string;
@@ -1041,8 +1264,9 @@ export class DioramaStage {
     ls.environment = this.pmremEnv;
 
     const lCam = new THREE.PerspectiveCamera(32, aspect, 0.2, 80);
-    lCam.position.set(0, 4.2, 13.5);
-    lCam.lookAt(0, 1.8, 0);
+    lCam.position.set(0, 4.18, 13.65);
+    lCam.lookAt(0, 1.85, 0);
+    this.lineupCamCurrent.set(0, 4.18, 13.65);
 
     const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 0.95);
     ls.add(hemi);
@@ -2166,14 +2390,22 @@ export class DioramaStage {
       root.add(b);
     }
 
-    const halPad = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.035, 0.44), concreteMat);
+    const halPad = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.48), concreteMat);
     halPad.position.set(halX - 0.1, 0.21, halZ);
     halPad.receiveShadow = true;
     root.add(halPad);
 
-    // 8. Industry: Primary & Secondary Steel Mills (Grok gets taller 1.45x chimneys)
+    const halCoping = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58, 0.045, 0.045),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6 }),
+    );
+    halCoping.position.set(halX - 0.1, 0.215, halZ + 0.23);
+    root.add(halCoping);
+
+    // 8. Industry: Primary & Secondary Steel Mills (sawtooth halls + hazard stacks + doctrine accents)
     const steelMills: THREE.Group[] = [];
     const furnaceMats: THREE.MeshStandardMaterial[] = [];
+    const millWindowMats: THREE.MeshStandardMaterial[] = [];
     const smokePuffs: SmokePuff[] = [];
     const smokeMat = new THREE.MeshStandardMaterial({
       color: model.id === 'grok' ? 0x94a3b8 : 0xdbeafe,
@@ -2186,7 +2418,7 @@ export class DioramaStage {
     const chimneyMult = model.id === 'grok' ? 1.45 : 1.0;
 
     for (const [mx, mz] of [lm.durgapur, lm.asansol]) {
-      const mill = buildSteelMill(0.84, chimneyMult, furnaceMats);
+      const mill = buildSteelMill(0.84, chimneyMult, model.id, furnaceMats, millWindowMats);
       mill.position.set(mx, 0.21, mz);
       root.add(mill);
       steelMills.push(mill);
@@ -2254,11 +2486,18 @@ export class DioramaStage {
       fiberPulses.push({ mesh: orb, phase: i / 3, speed: 0.32 });
     }
 
-    // 9. Delta / Food: Lush Palm/Mangroves, Embankments, Paddy Terraces & Claude Lanterns
+    // 9. Delta / Food: Sandbar Islands, Lush Palm/Mangroves, Embankments, Farmland Strips & Claude Lanterns
     const denseMangroves = model.id === 'claude';
+    const sandbarMat = new THREE.MeshStandardMaterial({ color: 0xc2a878, roughness: 0.92, flatShading: true });
     for (const [sx, sz] of lm.deltaSpots) {
+      const sandbar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.045, 7), sandbarMat);
+      sandbar.scale.set(1.25, 1, 0.82);
+      sandbar.position.set(sx, 0.2, sz);
+      sandbar.receiveShadow = true;
+      root.add(sandbar);
+
       const cl = buildPalmMangroveCluster(denseMangroves);
-      cl.position.set(sx, 0.21, sz);
+      cl.position.set(sx, 0.215, sz);
       cl.rotation.y = sx * 2.2;
       root.add(cl);
     }
@@ -2272,6 +2511,20 @@ export class DioramaStage {
       embankments.add(wall);
     }
     root.add(embankments);
+
+    const farmlandMat = new THREE.MeshStandardMaterial({ color: 0x4d8c2a, roughness: 0.88, flatShading: true });
+    for (const [fx, fz, rotY] of [
+      [-0.45, 1.32, 0.18],
+      [-0.12, 1.62, -0.14],
+      [0.32, 1.95, 0.1],
+      [-0.78, 1.24, 0.28],
+    ]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.14), farmlandMat);
+      strip.position.set(fx, 0.208, fz);
+      strip.rotation.y = rotY;
+      strip.receiveShadow = true;
+      root.add(strip);
+    }
 
     const paddyMat = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.82, flatShading: true });
     const paddyPlots: THREE.Mesh[] = [];
@@ -2313,21 +2566,37 @@ export class DioramaStage {
       lanternPoints.push(lantern);
     }
 
+    // Low-poly steel/concrete river bridge spanning mid-river (unlocks with Economy/Industry >= 48)
+    const bridgeLampMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+    const bridgeGroup = buildSlabRiverBridge(model.id, bridgeLampMat);
+    const bridgePt = riverCurve.getPointAt(0.54);
+    const bridgeTan = riverCurve.getTangentAt(0.54);
+    bridgeGroup.position.set(bridgePt.x, 0.19, bridgePt.z);
+    bridgeGroup.rotation.y = Math.atan2(bridgeTan.x, bridgeTan.z);
+    bridgeGroup.visible = false;
+    root.add(bridgeGroup);
+
     // 10. Economy: Haldia Port Cranes + Containers + Moving Hooghly Barges
     const portCranes: THREE.Group[] = [];
     const craneTurrets: THREE.Object3D[] = [];
+    const craneBeaconMats: THREE.MeshStandardMaterial[] = [];
     const containerStacks: THREE.Group[] = [];
     for (const [cx, cz] of [
       [halX - 0.04, halZ + 0.08],
       [halX - 0.28, halZ + 0.04],
     ]) {
-      const { crane, turret } = buildPortCrane();
+      const { crane, turret } = buildPortCrane(model.id, craneBeaconMats);
       crane.position.set(cx, 0.23, cz);
       root.add(crane);
       portCranes.push(crane);
       craneTurrets.push(turret);
 
-      const stack = buildContainerStack();
+      const stack = buildContainerStack(model.id);
       stack.position.set(cx - 0.04, 0.23, cz - 0.24);
       root.add(stack);
       containerStacks.push(stack);
@@ -2739,6 +3008,7 @@ export class DioramaStage {
       unrestLightMat,
       steelMills,
       furnaceMats,
+      millWindowMats,
       techTowers,
       techWindowMats,
       fiberRouteMat,
@@ -2747,13 +3017,17 @@ export class DioramaStage {
       smokePuffs,
       paddyPlots,
       paddyMat,
+      farmlandMat,
       embankments,
       lanternPoints,
       portCranes,
       craneTurrets,
+      craneBeaconMats,
       containerStacks,
       barges,
       riverCurve,
+      bridgeGroup,
+      bridgeLampMat,
       wallGroup,
       searchlights,
       railLines,
@@ -3267,6 +3541,10 @@ export class DioramaStage {
     ctrl.furnaceMats.forEach((fm, idx) => {
       fm.emissiveIntensity = (0.9 + indNorm * 1.5 + Math.sin(elapsed * 4.5 + idx) * 0.35) * dim;
     });
+    ctrl.millWindowMats.forEach((wm, idx) => {
+      wm.emissiveIntensity =
+        (0.42 + indNorm * 1.25 + Math.sin(elapsed * 2.4 + idx) * 0.14) * dim;
+    });
 
     const techNorm = THREE.MathUtils.clamp((indSpring - 46) / 42, 0.001, 1.12);
     const litBoost = THREE.MathUtils.clamp(ctrl.curLit / 100, 0.2, 1.2);
@@ -3313,7 +3591,7 @@ export class DioramaStage {
       mat.opacity = Math.sin(cycle * Math.PI) * (ctrl.id === 'grok' ? 0.56 : 0.44);
     });
 
-    // 2. Food & Sundarbans: Golden Paddy Fields
+    // 2. Food & Sundarbans: Golden Paddy Fields + Dynamic Delta Farmland Strips
     const foodNorm = THREE.MathUtils.clamp(ctrl.curFood / 100, 0, 1);
     if (ctrl.curFood < 40) {
       _colorA.setHex(0x6e623d);
@@ -3328,6 +3606,9 @@ export class DioramaStage {
       _colorB.setHex(0xeab308);
       ctrl.paddyMat.color.lerpColors(_colorA, _colorB, (ctrl.curFood - 65) / 35);
     }
+    _colorA.setHex(0x7c6a3e);
+    _colorB.setHex(0x16a34a);
+    ctrl.farmlandMat.color.lerpColors(_colorA, _colorB, foodNorm).multiplyScalar(dim);
 
     ctrl.paddyPlots.forEach((plot, idx) => {
       const f = THREE.MathUtils.clamp((foodNorm - idx * 0.03) / 0.42, 0.25, 1.2);
@@ -3335,14 +3616,27 @@ export class DioramaStage {
     });
     ctrl.embankments.scale.y = THREE.MathUtils.clamp(0.4 + foodNorm * 1.05, 0.4, 1.45);
 
-    // 3. Economy: Rotating Cranes + Containers + Moving Hooghly Barges
+    // 3. Economy: Rotating Cranes + Beacon Lights + Containers + Moving Barges + River Bridge
     const econSpring = THREE.MathUtils.lerp(ctrl.prevEcon, ctrl.tgtEcon, springFactor);
     const econNorm = THREE.MathUtils.clamp(econSpring / 100, 0, 1.08);
+    const avgInfra = (ctrl.curEcon + ctrl.curInd) * 0.5;
+    ctrl.bridgeGroup.visible = avgInfra >= 48;
+    if (ctrl.bridgeGroup.visible) {
+      const bridgeScale = THREE.MathUtils.clamp((avgInfra - 46) / 14, 0.15, 1.0);
+      ctrl.bridgeGroup.scale.set(1, bridgeScale, 1);
+      ctrl.bridgeLampMat.emissiveIntensity =
+        (0.55 + THREE.MathUtils.clamp((avgInfra - 48) / 40, 0, 1) * 1.4) * dim;
+    }
+
     ctrl.portCranes.forEach((crane, idx) => {
       const threshold = 0.22 + idx * 0.2;
       const f = THREE.MathUtils.clamp((econNorm - threshold) / 0.28, 0.001, 1.12);
       crane.scale.setScalar(f);
       crane.visible = f > 0.05;
+    });
+    ctrl.craneBeaconMats.forEach((bm, idx) => {
+      bm.emissiveIntensity =
+        (0.35 + econNorm * 0.95 + indNorm * 0.65 + Math.sin(elapsed * 3.1 + idx) * 0.18) * dim;
     });
     ctrl.craneTurrets.forEach((turret, idx) => {
       turret.rotation.y = Math.sin(elapsed * 0.65 + idx * 1.8) * 0.55;
@@ -3664,7 +3958,7 @@ export class DioramaStage {
     if (this.stageMode === 'world') {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, width, height);
-      this.sharedWorldStage.update(delta, elapsed, width / height, this.speedMult);
+      this.sharedWorldStage.update(delta, elapsed, width / height, this.speedMult, this.shotProgress);
       this.renderer.render(this.sharedWorldStage.scene, this.sharedWorldStage.camera);
       return;
     }
@@ -3680,7 +3974,7 @@ export class DioramaStage {
       const m = this.currentModels.find((x) => x.id === this.streetModelId) || this.currentModels[0];
       const era = m?.eras[this.streetEraIndex] || m?.eras[0];
       if (era) {
-        this.streetWorld.update(delta, elapsed, era, width / height, this.speedMult);
+        this.streetWorld.update(delta, elapsed, era, width / height, this.speedMult, this.shotProgress);
       }
       this.renderer.render(this.streetWorld.scene, this.streetWorld.camera);
       return;
@@ -3689,12 +3983,37 @@ export class DioramaStage {
     if (this.stageMode === 'lineup' && this.lineupScene && this.lineupCamera) {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, width, height);
-      this.lineupCamera.aspect = width / height;
-      this.lineupCamera.updateProjectionMatrix();
 
-      const easeOut = this.shotProgress !== null ? 1 - Math.pow(1 - this.shotProgress, 3) : 0;
-      this.lineupCamera.position.set(0, 4.15 - easeOut * 0.25, 13.6 - easeOut * 0.9);
-      this.lineupCamera.lookAt(0, 1.85, 0);
+      const hasShotClock = this.shotProgress !== null;
+      const p = hasShotClock ? this.shotProgress! : 0;
+      const monoProgress = hasShotClock
+        ? 0.45 * (1 - Math.pow(1 - p, 2)) + 0.55 * p
+        : 0;
+
+      // Continuous subtle orbital sway + gentle distance & FOV creep (never frozen > 1.5s)
+      const swayX = hasShotClock
+        ? 0.62 * Math.sin(monoProgress * Math.PI * 0.45) + Math.sin(elapsed * 0.34) * 0.12
+        : Math.sin(elapsed * 0.32) * 0.42;
+      const goalY = hasShotClock
+        ? 4.18 - monoProgress * 0.32 + Math.cos(elapsed * 0.26) * 0.04
+        : 4.15 + Math.cos(elapsed * 0.24) * 0.08;
+      const goalZ = hasShotClock
+        ? 13.65 - monoProgress * 1.15
+        : 13.5 + Math.sin(elapsed * 0.21) * 0.3;
+      const goalFov = hasShotClock ? 32.0 - monoProgress * 1.6 : 32.0 + Math.sin(elapsed * 0.18) * 0.35;
+
+      this.lineupCamCurrent.x = THREE.MathUtils.damp(this.lineupCamCurrent.x, swayX, 3.6, delta);
+      this.lineupCamCurrent.y = THREE.MathUtils.damp(this.lineupCamCurrent.y, goalY, 3.6, delta);
+      this.lineupCamCurrent.z = THREE.MathUtils.damp(this.lineupCamCurrent.z, goalZ, 3.6, delta);
+      this.lineupCamera.position.copy(this.lineupCamCurrent);
+
+      const nextFov = THREE.MathUtils.damp(this.lineupCamera.fov, goalFov, 3.6, delta);
+      if (Math.abs(nextFov - this.lineupCamera.fov) > 0.002 || Math.abs(this.lineupCamera.aspect - width / height) > 0.001) {
+        this.lineupCamera.fov = nextFov;
+        this.lineupCamera.aspect = width / height;
+        this.lineupCamera.updateProjectionMatrix();
+      }
+      this.lineupCamera.lookAt(this.lineupCamCurrent.x * 0.18, 1.85, 0);
 
       for (const col of this.lineupColumns) {
         col.curHeight = THREE.MathUtils.damp(col.curHeight, col.tgtHeight, 5.2, delta);
@@ -3716,6 +4035,12 @@ export class DioramaStage {
       this.splitCamera.aspect = subW / height;
       this.splitCamera.updateProjectionMatrix();
 
+      const hasSplitClock = this.shotProgress !== null;
+      const splitP = hasSplitClock ? this.shotProgress! : 0;
+      const splitMono = hasSplitClock
+        ? 0.45 * (1 - Math.pow(1 - splitP, 2)) + 0.55 * splitP
+        : 0;
+
       this.slabs.forEach((slab, idx) => {
         const vx = idx * subW;
         const vw = idx === slabCount - 1 ? width - vx : subW;
@@ -3724,12 +4049,12 @@ export class DioramaStage {
 
         const sx = Number.isFinite(slab.root.position.x) ? slab.root.position.x : 0;
         const sy = Number.isFinite(slab.root.position.y) ? slab.root.position.y : 0;
-        const breath = Math.sin(elapsed * 0.55 + idx * 1.4) * 0.08;
+        const breath = Math.sin(elapsed * 0.55 + idx * 1.4) * 0.08 + (hasSplitClock ? 0.14 * Math.sin(splitMono * Math.PI * 0.5) : 0);
 
         this.splitCamera.position.set(
           sx + 0.95 + breath,
-          6.15 + sy + Math.cos(elapsed * 0.4 + idx) * 0.04,
-          slabCount >= 4 ? 9.4 : 8.15,
+          6.15 + sy - (hasSplitClock ? 0.12 * splitMono : 0) + Math.cos(elapsed * 0.4 + idx) * 0.04,
+          (slabCount >= 4 ? 9.4 : 8.15) - (hasSplitClock ? 0.55 * splitMono : 0),
         );
         this.splitCamera.lookAt(sx + 0.05, 0.35 + sy * 0.5, 0.12);
         this.renderer.render(this.scene, this.splitCamera);
@@ -3904,9 +4229,21 @@ export class DioramaStage {
           }
 
           if (this.stageMode === 'map' && !this.userControlling && this.focus !== 'split') {
-            // Monotonic 0 -> 1 ease-out zoom progression across each timed shot (zero ~3s repeating loop)
-            const shotEaseOut =
-              this.shotProgress !== null ? 1 - Math.pow(1 - this.shotProgress, 3) : 0;
+            // Hybrid monotonic progression (ease-out + steady linear tail) so 8s wide holds never stall
+            const hasShotClock = this.shotProgress !== null;
+            const p = hasShotClock ? this.shotProgress! : 0;
+            const shotMonoProgress = hasShotClock
+              ? 0.45 * (1 - Math.pow(1 - p, 2)) + 0.55 * p
+              : 0;
+            const targetFov = hasShotClock
+              ? 35.0 - (this.focus === 'all' ? 1.55 : 1.15) * shotMonoProgress
+              : 35.0 + Math.sin(elapsed * 0.2) * 0.3;
+
+            const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 3.8, delta);
+            if (Math.abs(nextFov - this.camera.fov) > 0.002) {
+              this.camera.fov = nextFov;
+              this.camera.updateProjectionMatrix();
+            }
 
             if (this.camTransitionT < 1 && delta > 0) {
               this.camTransitionT = Math.min(
@@ -3917,18 +4254,19 @@ export class DioramaStage {
               this.camPosCurrent.lerpVectors(this.camPosStart, this.camPosTarget, ease);
               this.camTargetCurrent.lerpVectors(this.camTargetStart, this.camTargetTarget, ease);
             } else if (this.coldOpenActive) {
-              const pushScale = this.shotProgress !== null ? shotEaseOut : 1;
+              const pushScale = hasShotClock ? shotMonoProgress : 1;
               const goalZ = Math.max(
-                4.6,
+                5.2,
                 this.camPosTarget.z + this.coldOpenPushZSpeed * 2.2 * pushScale,
               );
               const goalY = Math.max(
-                3.2,
+                3.4,
                 this.camPosTarget.y + this.coldOpenPushYSpeed * 2.2 * pushScale,
               );
+              const swayX = Math.sin(elapsed * 0.36) * 0.14;
               this.camPosCurrent.x = THREE.MathUtils.damp(
                 this.camPosCurrent.x,
-                this.camPosTarget.x,
+                this.camPosTarget.x + swayX,
                 4.5,
                 delta,
               );
@@ -3936,27 +4274,40 @@ export class DioramaStage {
               this.camPosCurrent.z = THREE.MathUtils.damp(this.camPosCurrent.z, goalZ, 4.5, delta);
               this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-5.2 * delta));
             } else {
-              const dollyZ = (this.focus === 'all' ? -0.95 : -0.6) * shotEaseOut;
-              const dollyY = (this.focus === 'all' ? -0.24 : -0.16) * shotEaseOut;
+              // Continuous orbital sway + safe monotonic push-in across wide 4-slab and solo holds
+              const orbitX = hasShotClock
+                ? (this.focus === 'all' ? 0.62 : 0.36) * Math.sin(shotMonoProgress * Math.PI * 0.45) +
+                  Math.sin(elapsed * 0.32) * 0.14
+                : Math.sin(elapsed * 0.28) * (this.focus === 'all' ? 0.48 : 0.28);
+              const dollyZ = hasShotClock
+                ? (this.focus === 'all' ? -1.15 : -0.7) * shotMonoProgress
+                : Math.sin(elapsed * 0.21) * 0.24;
+              const dollyY = hasShotClock
+                ? (this.focus === 'all' ? -0.26 : -0.17) * shotMonoProgress
+                : Math.cos(elapsed * 0.19) * 0.08;
+
+              const safeGoalZ = Math.max(5.4, this.camPosTarget.z + dollyZ);
+              const safeGoalY = Math.max(3.6, this.camPosTarget.y + dollyY);
+
               this.camPosCurrent.x = THREE.MathUtils.damp(
                 this.camPosCurrent.x,
-                this.camPosTarget.x,
-                4.0,
+                this.camPosTarget.x + orbitX,
+                3.6,
                 delta,
               );
               this.camPosCurrent.y = THREE.MathUtils.damp(
                 this.camPosCurrent.y,
-                this.camPosTarget.y + dollyY,
-                4.0,
+                safeGoalY,
+                3.6,
                 delta,
               );
               this.camPosCurrent.z = THREE.MathUtils.damp(
                 this.camPosCurrent.z,
-                this.camPosTarget.z + dollyZ,
-                4.0,
+                safeGoalZ,
+                3.6,
                 delta,
               );
-              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.2 * delta));
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.0 * delta));
             }
 
             if (

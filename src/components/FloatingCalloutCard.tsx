@@ -1,19 +1,29 @@
 import { FloatingCalloutSpec } from '../types/episode';
+import { easeOutCubic, lerp, remap } from '../utils/clockEasing';
 
 interface FloatingCalloutCardProps {
   callout: FloatingCalloutSpec;
+  shotProgress?: number;
+  shotElapsedSec?: number;
 }
 
 /**
  * Compact dark-slate floating tooltip card anchored mid-right above captions.
  * Title + Era badge + max 2 key-value rows.
+ * Driven strictly by shotElapsedSec with zero wall-clock CSS keyframes.
  */
-export function FloatingCalloutCard({ callout }: FloatingCalloutCardProps) {
+export function FloatingCalloutCard({ callout, shotElapsedSec }: FloatingCalloutCardProps) {
   const rows = callout.stats.slice(0, 2);
+  const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 10);
+  const cardT = easeOutCubic(remap(t, 0.0, 0.28));
 
   return (
     <aside
-      className="cutscene-crossfade pointer-events-none fixed right-5 top-[42%] -translate-y-1/2 z-30 w-[236px] max-w-[240px] rounded-xl border border-slate-600/80 bg-[#0f172a]/92 backdrop-blur-[2px] px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
+      className="pointer-events-none fixed right-5 top-[42%] z-30 w-[236px] max-w-[240px] rounded-xl border border-slate-600/80 bg-[#0f172a]/92 backdrop-blur-[2px] px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
+      style={{
+        opacity: cardT,
+        transform: `translate3d(0, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,
+      }}
       role="note"
       aria-label={callout.title}
     >

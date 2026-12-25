@@ -98,6 +98,8 @@ interface TopBarProps {
   onToggleHudMode?: () => void;
   lightingPreset?: LightingPreset;
   onToggleLightingPreset?: () => void;
+  showBottomDashboard?: boolean;
+  onToggleBottomDashboard?: () => void;
 }
 
 export function TopBar({
@@ -150,6 +152,8 @@ export function TopBar({
   onToggleHudMode,
   lightingPreset = 'dark',
   onToggleLightingPreset,
+  showBottomDashboard = false,
+  onToggleBottomDashboard,
 }: TopBarProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [renderMenuOpen, setRenderMenuOpen] = useState(false);
@@ -780,6 +784,22 @@ export function TopBar({
                         <Minimize2 className="w-3.5 h-3.5" />
                       )}
                       <span>{hudMode === 'minimal' ? 'Minimal HUD' : 'Full HUD'}</span>
+                    </button>
+                  )}
+                  {onToggleBottomDashboard && (
+                    <button
+                      type="button"
+                      onClick={onToggleBottomDashboard}
+                      className={`col-span-2 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                        showBottomDashboard
+                          ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
+                          : 'bg-[#141c2e] border-slate-700/70 text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      <span>
+                        {showBottomDashboard ? 'Stats Strip: Shown in Play' : 'Stats Strip: Hidden in Play'}
+                      </span>
                     </button>
                   )}
                 </div>

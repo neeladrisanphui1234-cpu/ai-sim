@@ -20,6 +20,7 @@ import {
   validateEpisodeData,
 } from '../types/episode';
 import { BENGAL_1947_2026 } from '../data/defaultEpisode';
+import { resumeUiAudioContext } from '../audio/uiSfx';
 
 interface LoadEpisodeModalProps {
   currentEpisode: EpisodeData;
@@ -177,6 +178,7 @@ export function LoadEpisodeModal({
 
   const handleLoadAndReady = async () => {
     setIsApplying(true);
+    void resumeUiAudioContext();
     try {
       // If user pasted raw JSON directly without choosing a file, parse it now
       let shotsToLoad = stagedShots;

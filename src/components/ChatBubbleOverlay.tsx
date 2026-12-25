@@ -1,0 +1,136 @@
+import { ChatBubbleSpec } from '../types/episode';
+import { clamp01, easeOutBack, easeOutCubic, lerp, remap } from '../utils/clockEasing';
+
+interface ChatBubbleOverlayProps {
+  chat: ChatBubbleSpec;
+  shotProgress?: number;
+  shotElapsedSec?: number;
+}
+
+/**
+ * Clean side phone/SMS bubble showing a citizen/minister message, animated
+ * typing dots (...), and the AI faction's crisp reply.
+ * Strictly driven by shotElapsedSec thresholds (0.0s in -> 0.5s dots -> 1.8s reply).
+ */
+export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayProps) {
+  const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 3.0);
+  const replyThreshold =
+    chat.replyDelayMs !== undefined
+      ? Math.max(0.85, Math.min(2.6, chat.replyDelayMs / 1000))
+      : 1.8;
+
+  // Deterministic timeline phases
+  const cardT = easeOutCubic(remap(t, 0.0, 0.28));
+  const citizenT = easeOutCubic(remap(t, 0.04, 0.34));
+  const showTyping = t >= 0.5 && t < replyThreshold;
+  const typingInT = easeOutCubic(remap(t, 0.5, 0.68));
+  const showReply = t >= replyThreshold;
+  const replyPopT = easeOutBack(remap(t, replyThreshold, replyThreshold + 0.28));
+  const replyAlpha = clamp01(remap(t, replyThreshold, replyThreshold + 0.14));
+
+  const sideClass = chat.side === 'left' ? 'left-5' : 'right-5';
+  const accent = chat.accentColor || '#38bdf8';
+
+  return (
+    <aside
+      role="note"
+      aria-label={`Dialogue: ${chat.sender} and ${chat.responder}`}
+      className={`pointer-events-none fixed ${sideClass} bottom-16 z-30 w-[300px] sm:w-[330px] max-w-[88vw] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 shadow-[0_22px_55px_rgba(0,0,0,0.65)] overflow-hidden`}
+      style={{
+        opacity: cardT,
+        transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.98, 1, cardT).toFixed(4)})`,
+      }}
+    >
+      {/* Phone header strip */}
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-800 bg-slate-950/65">
+        <div className="flex items-center gap-2">
+          <span
+            className="h-2 w-2 rounded-full shrink-0"
+            style={{ backgroundColor: accent }}
+          />
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
+            {chat.channelLabel || 'DISPATCH'}
+          </span>
+        </div>
+        <span className="font-mono text-[9.5px] text-slate-500">
+          {chat.timestamp || 'LIVE'}
+        </span>
+      </div>
+
+      {/* Messages */}
+      <div className="p-3.5 space-y-2.5">
+        {/* Incoming message (0.0s+) */}
+        <div
+          className="flex flex-col items-start"
+          style={{
+            opacity: citizenT,
+            transform: `translate3d(${lerp(-10, 0, citizenT).toFixed(2)}px, ${lerp(6, 0, citizenT).toFixed(2)}px, 0)`,
+          }}
+        >
+          <span className="mb-1 px-1 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+            {chat.sender}
+          </span>
+          <div className="max-w-[88%] rounded-2xl rounded-tl-sm bg-slate-800 border border-slate-700/80 px-3.5 py-2 text-[13px] font-medium text-slate-100 leading-snug shadow-sm">
+            {chat.prompt}
+          </div>
+        </div>
+
+        {/* Responder typing dots (0.5s .. replyThreshold) or crisp reply (>= replyThreshold) */}
+        {(showTyping || showReply) && (
+          <div className="flex flex-col items-end">
+            <span
+              className="mb-1 px-1 font-mono text-[9.5px] font-bold uppercase tracking-wider"
+              style={{
+                color: accent,
+                opacity: showReply ? replyAlpha : typingInT,
+              }}
+            >
+              {chat.responder}
+            </span>
+            {showTyping ? (
+              <div
+                className="inline-flex items-center gap-1 rounded-2xl rounded-tr-sm px-3.5 py-2.5 border"
+                style={{
+                  backgroundColor: `${accent}22`,
+                  borderColor: `${accent}55`,
+                  opacity: typingInT,
+                  transform: `translate3d(0, ${lerp(6, 0, typingInT).toFixed(2)}px, 0)`,
+                }}
+                aria-label="Typing"
+              >
+                {[0, 1, 2].map((dotIdx) => {
+                  const wave = Math.max(0, Math.sin((t - 0.5) * Math.PI * 3.1 - dotIdx * 0.95));
+                  const liftY = -3.8 * wave;
+                  const dotAlpha = 0.42 + 0.58 * wave;
+                  return (
+                    <span
+                      key={dotIdx}
+                      className="h-1.5 w-1.5 rounded-full bg-slate-200"
+                      style={{
+                        opacity: dotAlpha,
+                        transform: `translateY(${liftY.toFixed(2)}px)`,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className="max-w-[88%] rounded-2xl rounded-tr-sm px-3.5 py-2 text-[13.5px] font-extrabold text-white leading-snug shadow-md"
+                style={{
+                  backgroundColor: accent,
+                  color: '#0b0f1c',
+                  opacity: replyAlpha,
+                  transform: `scale(${lerp(0.86, 1, replyPopT).toFixed(4)}) translate3d(0, ${lerp(8, 0, replyPopT).toFixed(2)}px, 0)`,
+                  transformOrigin: 'right bottom',
+                }}
+              >
+                {chat.reply}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

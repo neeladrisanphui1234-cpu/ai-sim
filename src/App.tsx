@@ -5,16 +5,28 @@ import { BENGAL_STORY_SCRIPT } from './data/defaultSharedWorld';
 import { WORLD_PRESETS } from './data/worldPresets';
 import { buildFateVerdictForEra, generateNewspaperEdition } from './data/fateEngine';
 import {
+  ArcGaugeSpec,
   CameraFocus,
+  ChanceRollSpec,
+  ChatBubbleSpec,
+  CompactScoreboardSpec,
+  CutawayPlateSpec,
   DataSlideSpec,
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
+  FlipCalendarSpec,
   FloatingCalloutSpec,
   ForkCueId,
+  HeadlineCardSpec,
   HudMode,
   LightingPreset,
+  MapEventSpec,
+  OdometerBadgeSpec,
   OverlayType,
+  PaperCardSpec,
+  SlamStampSpec,
+  SplitCompareSpec,
   SpotlightMetric,
   StageMode,
   StoryShot,
@@ -22,6 +34,7 @@ import {
   WorldConfigHotspot,
   WorldConflictEvent,
   WorldStyleMode,
+  YearDialWipeSpec,
   normalizeStoryShot,
 } from './types/episode';
 import { getDefaultEpisodeForRegion, resolveRegionConfig } from './regions';
@@ -30,6 +43,15 @@ import { DioramaStage } from './three/DioramaStage';
 import { SharedWorldInspection } from './three/SharedWorldStage';
 import { computeGroundInfraTier } from './three/StreetWorld';
 import { SoundEngine } from './audio/SoundEngine';
+import {
+  connectMasterAudioElement,
+  getMixedRecordingAudioStream,
+  playMapArrowLaunch,
+  playMapCrisisPing,
+  playUiSfx,
+  resumeUiAudioContext,
+  setUiSfxMuted,
+} from './audio/uiSfx';
 import {
   CanvasVideoRecorder,
   RecordModeTarget,
@@ -57,9 +79,13 @@ import { JudgeVerdictBadge } from './components/JudgeVerdictBadge';
 import { NewspaperSlamOverlay } from './components/NewspaperSlamOverlay';
 import { TerritoryInspectorCard } from './components/TerritoryInspectorCard';
 import { DocumentaryChartOverlay } from './components/DocumentaryChartOverlay';
-import { DataSlideOverlay } from './components/DataSlideOverlay';
 import { MinimalTopHud } from './components/MinimalTopHud';
-import { FloatingCalloutCard } from './components/FloatingCalloutCard';
+import { NarratorSubtitle } from './components/NarratorSubtitle';
+import {
+  ShotClockOverlayLayer,
+  ShotClockSnapshot,
+} from './components/ShotClockOverlayLayer';
+import { resolveOverlayPriority } from './utils/overlayPriority';
 
 const MOVIE_STEP_DURATIONS_MS = [3500, 5000, 3000, 4000, 5000] as const;
 
@@ -144,6 +170,20 @@ function AppInner() {
   const [activeCallout, setActiveCallout] = useState<FloatingCalloutSpec | null>(null);
   const [hudMode, setHudMode] = useState<HudMode>('full');
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('dark');
+  const [showBottomDashboard, setShowBottomDashboard] = useState(false);
+  const [activeYearDial, setActiveYearDial] = useState<YearDialWipeSpec | null>(null);
+  const [activePaperCard, setActivePaperCard] = useState<PaperCardSpec | null>(null);
+  const [activeChatBubble, setActiveChatBubble] = useState<ChatBubbleSpec | null>(null);
+  const [activeArcGauge, setActiveArcGauge] = useState<ArcGaugeSpec | null>(null);
+  const [activeChanceRoll, setActiveChanceRoll] = useState<ChanceRollSpec | null>(null);
+  const [activeOdometer, setActiveOdometer] = useState<OdometerBadgeSpec | null>(null);
+  const [activeFlipCalendar, setActiveFlipCalendar] = useState<FlipCalendarSpec | null>(null);
+  const [activeSlamStamp, setActiveSlamStamp] = useState<SlamStampSpec | null>(null);
+  const [activeScoreboard, setActiveScoreboard] = useState<CompactScoreboardSpec | null>(null);
+  const [activeMapEvent, setActiveMapEvent] = useState<MapEventSpec | null>(null);
+  const [activeCutawayPlate, setActiveCutawayPlate] = useState<CutawayPlateSpec | null>(null);
+  const [activeHeadlineCard, setActiveHeadlineCard] = useState<HeadlineCardSpec | null>(null);
+  const [activeSplitCompare, setActiveSplitCompare] = useState<SplitCompareSpec | null>(null);
   const [coldOpenShotMeta, setColdOpenShotMeta] = useState<{
     headline?: string;
     sub?: string;
@@ -156,6 +196,7 @@ function AppInner() {
   );
   const masterAudioRef = useRef<HTMLAudioElement | null>(null);
   const masterAudioUrlRef = useRef<string | null>(null);
+  const mediaElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const isStartingRef = useRef(false);
   const [officeTypedChars, setOfficeTypedChars] = useState(0);
   const [fateVerdicts, setFateVerdicts] = useState<Record<number, EraFateVerdict>>({});
@@ -185,26 +226,75 @@ function AppInner() {
   const spotlightProgressBarRef = useRef<HTMLDivElement | null>(null);
   const forkProgressBarRef = useRef<HTMLDivElement | null>(null);
   const recTimerTextRef = useRef<HTMLSpanElement | null>(null);
-  const syncShotProgressDom = useCallback((prog: number) => {
-    const clamped = Math.max(0, Math.min(1, Number.isFinite(prog) ? prog : 0));
-    const clampedStr = clamped.toFixed(4);
-    const scaleStr = `scaleX(${clampedStr})`;
-    if (appRootRef.current) {
-      appRootRef.current.style.setProperty('--shot-progress', clampedStr);
-    }
-    if (subtitleProgressBarRef.current) {
-      subtitleProgressBarRef.current.style.transform = scaleStr;
-    }
-    if (cutsceneProgressBarRef.current) {
-      cutsceneProgressBarRef.current.style.transform = scaleStr;
-    }
-    if (spotlightProgressBarRef.current) {
-      spotlightProgressBarRef.current.style.transform = scaleStr;
-    }
-    if (forkProgressBarRef.current) {
-      forkProgressBarRef.current.style.transform = scaleStr;
-    }
+  const isAudioSeekingRef = useRef(false);
+  const suppressSfxDuringSeekRef = useRef(false);
+  const audioPlayFailedRef = useRef(false);
+  const lastAudioTickTimeRef = useRef(-1);
+  const lastSfxShotIdxRef = useRef(-1);
+  const chatReplySfxShotIdxRef = useRef(-1);
+  const chanceLandSfxShotIdxRef = useRef(-1);
+  const slamStampSfxShotIdxRef = useRef(-1);
+  const sfxEnabledRef = useRef(sfxEnabled);
+  sfxEnabledRef.current = sfxEnabled;
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
+  const overlayPlanRef = useRef<ReturnType<typeof resolveOverlayPriority> | null>(null);
+  const shotClockRef = useRef<ShotClockSnapshot>({
+    progress: 1,
+    elapsedSec: 10,
+    durationSec: 4,
+    clockActive: false,
+  });
+  const shotClockListenersRef = useRef<Set<() => void>>(new Set());
+  const subscribeShotClock = useCallback((listener: () => void) => {
+    shotClockListenersRef.current.add(listener);
+    return () => {
+      shotClockListenersRef.current.delete(listener);
+    };
   }, []);
+  const getShotClockSnapshot = useCallback(() => shotClockRef.current, []);
+
+  const syncShotProgressDom = useCallback(
+    (prog: number, elapsedSec = 10, durationSec = 4, clockActive = false) => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(prog) ? prog : 0));
+      const safeElapsed = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
+      const safeDur = Math.max(0.4, Number.isFinite(durationSec) ? durationSec : 4);
+      const clampedStr = clamped.toFixed(4);
+      const scaleStr = `scaleX(${clampedStr})`;
+      if (appRootRef.current) {
+        appRootRef.current.style.setProperty('--shot-progress', clampedStr);
+        appRootRef.current.style.setProperty('--shot-elapsed', safeElapsed.toFixed(3));
+      }
+      if (subtitleProgressBarRef.current) {
+        subtitleProgressBarRef.current.style.transform = scaleStr;
+      }
+      if (cutsceneProgressBarRef.current) {
+        cutsceneProgressBarRef.current.style.transform = scaleStr;
+      }
+      if (spotlightProgressBarRef.current) {
+        spotlightProgressBarRef.current.style.transform = scaleStr;
+      }
+      if (forkProgressBarRef.current) {
+        forkProgressBarRef.current.style.transform = scaleStr;
+      }
+      const prev = shotClockRef.current;
+      if (
+        prev.clockActive !== clockActive ||
+        Math.abs(prev.progress - clamped) > 0.0001 ||
+        Math.abs(prev.elapsedSec - safeElapsed) > 0.001 ||
+        Math.abs(prev.durationSec - safeDur) > 0.01
+      ) {
+        shotClockRef.current = {
+          progress: clamped,
+          elapsedSec: safeElapsed,
+          durationSec: safeDur,
+          clockActive,
+        };
+        shotClockListenersRef.current.forEach((cb) => cb());
+      }
+    },
+    [],
+  );
 
   const availableWorldPresets = useMemo<WorldConfig[]>(() => {
     const epWc = episode.worldConfig;
@@ -283,7 +373,8 @@ function AppInner() {
 
   useEffect(() => {
     soundRef.current?.setMuted(isMuted);
-  }, [isMuted]);
+    setUiSfxMuted(isMuted || !sfxEnabled);
+  }, [isMuted, sfxEnabled]);
 
   useEffect(() => {
     soundRef.current?.setSfxEnabled(sfxEnabled);
@@ -378,13 +469,15 @@ function AppInner() {
       if (fromLabel && toLabel) {
         setGhostTransition({ key: Date.now(), text: `${fromLabel} → ${toLabel}` });
       }
-      soundRef.current?.playEraFlip();
+      if (!suppressSfxDuringSeekRef.current && !isAudioSeekingRef.current) {
+        soundRef.current?.playEraFlip();
 
-      const hasCrisis = episode.models.some(
-        (m) => m.eras[eraIndex]?.status === 'Crisis',
-      );
-      if (hasCrisis) {
-        soundRef.current?.playDramaticBoom(0.95);
+        const hasCrisis = episode.models.some(
+          (m) => m.eras[eraIndex]?.status === 'Crisis',
+        );
+        if (hasCrisis) {
+          soundRef.current?.playDramaticBoom(0.95);
+        }
       }
     }
   }, [episode, eraIndex, currentEraLabel, isTurnZero, region]);
@@ -410,7 +503,11 @@ function AppInner() {
     stageRef.current?.setFocus(focus);
     if (prevFocusRef.current !== focus) {
       prevFocusRef.current = focus;
-      if (overlay === 'none') {
+      if (
+        overlay === 'none' &&
+        !suppressSfxDuringSeekRef.current &&
+        !isAudioSeekingRef.current
+      ) {
         soundRef.current?.playTransitionSwoosh();
       }
     }
@@ -681,9 +778,28 @@ function AppInner() {
     [episode.episodeTitle, voiceoverFileName],
   );
 
+  const ensureMasterAudioMixerConnected = useCallback(() => {
+    const audioEl = masterAudioRef.current;
+    if (!audioEl || mediaElementSourceRef.current) return;
+    const src = connectMasterAudioElement(audioEl);
+    if (src) {
+      mediaElementSourceRef.current = src;
+    }
+  }, []);
+
+  const canPlayForwardSfx = useCallback(() => {
+    if (suppressSfxDuringSeekRef.current || isAudioSeekingRef.current) return false;
+    const audioEl = masterAudioRef.current;
+    if (audioEl && masterAudioUrlRef.current) {
+      if (audioEl.paused || audioEl.seeking) return false;
+    }
+    return true;
+  }, []);
+
   // Story Script Shot Runner (supports mode: "world", "chart", "coldOpen", hotspotId + safe cam normalization)
   const applyStoryShot = useCallback(
-    (rawShot: StoryShot, shotIdx = 0) => {
+    (rawShot: StoryShot, shotIdx = 0, allowSfx = true) => {
+      const sfxReady = allowSfx && canPlayForwardSfx();
       try {
         const maxEra = Math.max(0, episode.eras.length - 1);
         const shot = normalizeStoryShot(rawShot, maxEra);
@@ -740,7 +856,58 @@ function AppInner() {
         setActiveForkCue(shot.forkCue ?? null);
         setActiveCutscene(shot.cutscene ?? null);
         setActiveDataSlide(shot.dataSlide ?? null);
-        setActiveCallout(shot.callout ?? null);
+        setActiveCallout(shot.callout ?? shot.floatingCallout ?? null);
+        setActiveYearDial(shot.yearDial ?? null);
+        setActivePaperCard(shot.paperCard ?? null);
+        setActiveChatBubble(shot.chatBubble ?? null);
+        setActiveArcGauge(shot.arcGauge ?? null);
+        setActiveChanceRoll(shot.chanceRoll ?? null);
+        setActiveOdometer(shot.odometer ?? null);
+        setActiveFlipCalendar(shot.flipCalendar ?? null);
+        setActiveSlamStamp(shot.slamStamp ?? null);
+        setActiveScoreboard(shot.scoreboard ?? null);
+        setActiveMapEvent(shot.mapEvent ?? null);
+        setActiveCutawayPlate(shot.cutawayPlate ?? null);
+        setActiveHeadlineCard(shot.headlineCard ?? null);
+        setActiveSplitCompare(shot.splitCompare ?? null);
+        if (sfxReady) {
+          if (shot.yearDial) {
+            playUiSfx('dial_wipe');
+          } else if (
+            (shot.flipCalendar || shot.headlineCard) &&
+            !shot.dataSlide &&
+            !shot.splitCompare &&
+            !shot.cutawayPlate
+          ) {
+            playUiSfx('calendar_flip');
+          }
+          if (
+            shot.chatBubble &&
+            !shot.yearDial &&
+            !shot.dataSlide &&
+            !shot.scoreboard &&
+            !shot.chanceRoll &&
+            !shot.paperCard &&
+            !shot.forkCue &&
+            !shot.cutscene
+          ) {
+            playUiSfx('chat_in');
+          }
+          const mapEventAllowed =
+            (shot.mode === 'map' || shot.mode === 'lineup') &&
+            !shot.yearDial &&
+            !shot.dataSlide &&
+            !shot.scoreboard &&
+            shot.paperCard?.variant !== 'report_card';
+          if (mapEventAllowed && shot.mapEvent && shot.mapEvent.events.length > 0) {
+            const hasPing = shot.mapEvent.events.some(
+              (ev) => ev.kind === 'pulse_ring' || ev.kind === 'region_highlight',
+            );
+            const hasArrow = shot.mapEvent.events.some((ev) => ev.kind === 'arrow_arc');
+            if (hasPing) playMapCrisisPing();
+            if (hasArrow) playMapArrowLaunch();
+          }
+        }
         if (shot.hudMode) {
           setHudMode(shot.hudMode);
         }
@@ -777,7 +944,15 @@ function AppInner() {
           setInspectedTerritory(null);
         }
 
-        if (isValidModelFocus(shot.focus)) {
+        const speakerFocusCandidate =
+          shot.mode === 'offices' && shot.speaker ? shot.speaker.toLowerCase() : null;
+        if (
+          speakerFocusCandidate &&
+          episode.models.some((m) => m.id === speakerFocusCandidate) &&
+          (!shot.focus || shot.focus === 'all')
+        ) {
+          setFocus(speakerFocusCandidate);
+        } else if (isValidModelFocus(shot.focus)) {
           setFocus(shot.focus);
         } else if (shot.mode === 'map' || shot.mode === 'offices' || shot.focus !== undefined) {
           setFocus('all');
@@ -822,10 +997,12 @@ function AppInner() {
           });
           setOverlay('coldOpen');
           stageRef.current?.triggerColdOpenCamera(rawShot.cam, stampFocus, isRewind);
-          if (isRewind) {
-            soundRef.current?.playEraFlip();
-          } else {
-            soundRef.current?.playDramaticBoom(0.75);
+          if (sfxReady) {
+            if (isRewind) {
+              soundRef.current?.playEraFlip();
+            } else {
+              soundRef.current?.playDramaticBoom(0.75);
+            }
           }
         } else if (shot.mode === 'rawQuote') {
           clearCornerDiceChoreography();
@@ -835,18 +1012,24 @@ function AppInner() {
           clearCornerDiceChoreography();
           setActiveChart(null);
           setOverlay('newspaper');
-          soundRef.current?.playNewspaperSlam();
+          if (sfxReady) {
+            soundRef.current?.playNewspaperSlam();
+          }
         } else if (shot.mode === 'reportCard') {
           clearCornerDiceChoreography();
           setActiveChart(null);
           setStageMode('map');
           setOverlay('reportCard');
-          soundRef.current?.playDramaticBoom(0.8);
+          if (sfxReady) {
+            soundRef.current?.playDramaticBoom(0.8);
+          }
         } else if (shot.mode === 'chart') {
           clearCornerDiceChoreography();
           setOverlay('none');
           setActiveChart(shot.chartType ?? 'budget');
-          soundRef.current?.playTransitionSwoosh();
+          if (sfxReady) {
+            soundRef.current?.playTransitionSwoosh();
+          }
         } else {
           clearCornerDiceChoreography();
           setOverlay('none');
@@ -855,14 +1038,16 @@ function AppInner() {
             stageRef.current?.setLineupMetric(shot.lineupMetric ?? 'avg');
           }
           setStageMode(shot.mode);
-          soundRef.current?.playTransitionSwoosh();
+          if (sfxReady) {
+            soundRef.current?.playTransitionSwoosh();
+          }
           if (shot.mode === 'world') {
             window.requestAnimationFrame(() => {
               try {
                 if (!stageRef.current) return;
                 if (shot.hotspotId) {
                   const hs = stageRef.current.focusHotspot(shot.hotspotId);
-                  if (hs && (hs.type === 'unrest' || hs.type === 'disaster')) {
+                  if (sfxReady && hs && (hs.type === 'unrest' || hs.type === 'disaster')) {
                     soundRef.current?.playDramaticBoom(0.65);
                   }
                   const tId = shot.territoryId ?? hs?.territoryId ?? null;
@@ -882,7 +1067,7 @@ function AppInner() {
           }
         }
         if (shot.mode !== 'coldOpen' && shot.mode !== 'reportCard' && shot.mode !== 'newspaper') {
-          if (hasCrisis || shot.mode === 'dice') {
+          if (sfxReady && (hasCrisis || shot.mode === 'dice')) {
             soundRef.current?.playDramaticBoom(0.65);
           }
         }
@@ -895,6 +1080,7 @@ function AppInner() {
       episode.models,
       fateVerdicts,
       focus,
+      canPlayForwardSfx,
       pushShotLogEntry,
       resolveSfxCue,
       startCornerDiceChoreography,
@@ -911,11 +1097,24 @@ function AppInner() {
       setActiveSpotlightMetric(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveYearDial(null);
+      setActivePaperCard(null);
+      setActiveChatBubble(null);
+      setActiveArcGauge(null);
+      setActiveChanceRoll(null);
+      setActiveOdometer(null);
+      setActiveFlipCalendar(null);
+      setActiveSlamStamp(null);
+      setActiveScoreboard(null);
+      setActiveMapEvent(null);
+      setActiveCutawayPlate(null);
+      setActiveHeadlineCard(null);
+      setActiveSplitCompare(null);
       setColdOpenShotMeta(null);
       stageRef.current?.clearColdOpenCamera();
       stageRef.current?.clearHorizonRewind();
       setIsEraLock(false);
-      syncShotProgressDom(1);
+      syncShotProgressDom(1, 10, 4, false);
       stageRef.current?.setEraProgress(1);
       stageRef.current?.setShotProgress(null);
       const audioEl = masterAudioRef.current;
@@ -955,7 +1154,15 @@ function AppInner() {
     const audioEl = masterAudioRef.current;
     const useAudioClock = Boolean(audioEl && audioEl.src && masterAudioUrlRef.current);
     const prevSfxEnabled = sfxEnabled;
+    audioPlayFailedRef.current = false;
+    lastAudioTickTimeRef.current = -1;
+    lastSfxShotIdxRef.current = -1;
+    chatReplySfxShotIdxRef.current = -1;
+    chanceLandSfxShotIdxRef.current = -1;
+    slamStampSfxShotIdxRef.current = -1;
     if (useAudioClock && audioEl) {
+      ensureMasterAudioMixerConnected();
+      void resumeUiAudioContext();
       // Silence built-in WebAudio/SFX oscillator loops during master MP3/WAV playback
       soundRef.current?.setSfxEnabled(false);
       if (!isStartingRef.current) {
@@ -967,6 +1174,7 @@ function AppInner() {
         void audioEl
           .play()
           .catch((err) => {
+            audioPlayFailedRef.current = true;
             console.warn('[MasterClock] Audio play warning (falling back to rAF clock):', err);
           })
           .finally(() => {
@@ -987,19 +1195,26 @@ function AppInner() {
       if (cancelled) return;
 
       const t =
-        useAudioClock && audioEl && !audioEl.paused && Number.isFinite(audioEl.currentTime)
+        useAudioClock &&
+        audioEl &&
+        !audioPlayFailedRef.current &&
+        Number.isFinite(audioEl.currentTime)
           ? audioEl.currentTime
           : ((performance.now() - virtualStartPerf) / 1000) * speed;
 
       if (t >= totalDurationSec || (useAudioClock && audioEl?.ended)) {
         isStartingRef.current = false;
         lastTriggeredShotIdxRef.current = -1;
+        lastSfxShotIdxRef.current = -1;
+        chatReplySfxShotIdxRef.current = -1;
+        chanceLandSfxShotIdxRef.current = -1;
+        slamStampSfxShotIdxRef.current = -1;
         clearCornerDiceChoreography();
         setColdOpenShotMeta(null);
         stageRef.current?.clearColdOpenCamera();
         stageRef.current?.clearHorizonRewind();
         setIsEraLock(false);
-        syncShotProgressDom(1);
+        syncShotProgressDom(1, 10, 4, false);
         stageRef.current?.setEraProgress(1);
         stageRef.current?.setShotProgress(null);
         setActiveSpotlightMetric(null);
@@ -1007,6 +1222,19 @@ function AppInner() {
         setActiveForkCue(null);
         setActiveDataSlide(null);
         setActiveCallout(null);
+        setActiveYearDial(null);
+        setActivePaperCard(null);
+        setActiveChatBubble(null);
+        setActiveArcGauge(null);
+        setActiveChanceRoll(null);
+        setActiveOdometer(null);
+        setActiveFlipCalendar(null);
+        setActiveSlamStamp(null);
+        setActiveScoreboard(null);
+        setActiveMapEvent(null);
+        setActiveCutawayPlate(null);
+        setActiveHeadlineCard(null);
+        setActiveSplitCompare(null);
         setShotTextVisible(true);
         setScriptPlaying(false);
         setScriptCaption(null);
@@ -1020,6 +1248,17 @@ function AppInner() {
         else break;
       }
 
+      const isForwardStep = t >= lastAudioTickTimeRef.current - 0.02;
+      lastAudioTickTimeRef.current = t;
+      const isActiveForwardPlayback =
+        !useAudioClock ||
+        audioPlayFailedRef.current ||
+        (Boolean(audioEl) &&
+          !audioEl!.paused &&
+          !audioEl!.seeking &&
+          !isAudioSeekingRef.current &&
+          isForwardStep);
+
       const activeWin = windows[activeIdx];
       // Guard strictly once per shotIndex via ref so StrictMode/re-renders never double-load a chart
       if (activeIdx !== lastTriggeredShotIdxRef.current) {
@@ -1028,7 +1267,12 @@ function AppInner() {
         lastEraLock = false;
         setIsEraLock(false);
         setScriptIndex(activeIdx);
-        applyStoryShotRef.current(activeWin.shot, activeIdx);
+        const allowShotSfx =
+          isActiveForwardPlayback && activeIdx > lastSfxShotIdxRef.current;
+        if (allowShotSfx) {
+          lastSfxShotIdxRef.current = activeIdx;
+        }
+        applyStoryShotRef.current(activeWin.shot, activeIdx, allowShotSfx);
       }
 
       // Strictly respect [textIn, textOut] for active overlay text cards & subtitle pill
@@ -1045,15 +1289,62 @@ function AppInner() {
         setScriptCaption(nextSub);
       }
 
-      // Compute smooth 0..1 progress across active shot/era window — drive DOM refs directly (0 React re-renders!)
+      // Compute smooth 0..1 progress & elapsed seconds across active shot/era window
       const span = Math.max(0.5, activeWin.tEnd - activeWin.tStart);
-      const prog = Math.max(0, Math.min(1, (t - activeWin.tStart) / span));
+      const elapsedSec = Math.max(0, t - activeWin.tStart);
+      const prog = Math.max(0, Math.min(1, elapsedSec / span));
+
+      // Forward-playback tactile overlay SFX transitions (never fires while paused or seeking)
+      if (
+        isActiveForwardPlayback &&
+        !suppressSfxDuringSeekRef.current &&
+        sfxEnabledRef.current &&
+        !isMutedRef.current
+      ) {
+        const plan = overlayPlanRef.current;
+        if (
+          plan?.showSlamStamp &&
+          activeWin.shot.slamStamp &&
+          elapsedSec >= 0.06 &&
+          slamStampSfxShotIdxRef.current !== activeIdx
+        ) {
+          slamStampSfxShotIdxRef.current = activeIdx;
+          playUiSfx('stamp');
+        }
+        if (plan?.showChatBubble && activeWin.shot.chatBubble) {
+          const replyThreshold =
+            activeWin.shot.chatBubble.replyDelayMs !== undefined
+              ? Math.max(0.85, Math.min(2.6, activeWin.shot.chatBubble.replyDelayMs / 1000))
+              : 1.8;
+          if (elapsedSec >= 0.5 && elapsedSec < replyThreshold) {
+            playUiSfx('typing_tick');
+          } else if (
+            elapsedSec >= replyThreshold &&
+            chatReplySfxShotIdxRef.current !== activeIdx
+          ) {
+            chatReplySfxShotIdxRef.current = activeIdx;
+            playUiSfx('chat_send');
+          }
+        }
+        if (plan?.showChanceRoll && activeWin.shot.chanceRoll) {
+          if (prog >= 0.08 && prog < 0.62) {
+            playUiSfx('roll_tick');
+          } else if (prog >= 0.62 && chanceLandSfxShotIdxRef.current !== activeIdx) {
+            chanceLandSfxShotIdxRef.current = activeIdx;
+            playUiSfx('stamp');
+          }
+        }
+        if (plan?.showOdometer && activeWin.shot.odometer && prog >= 0.06 && prog <= 0.78) {
+          playUiSfx('odometer_tick');
+        }
+      }
+
       const nextEraLock = prog >= 0.9;
       if (nextEraLock !== lastEraLock) {
         lastEraLock = nextEraLock;
         setIsEraLock(nextEraLock);
       }
-      syncShotProgressDom(prog);
+      syncShotProgressDom(prog, elapsedSec, span, true);
       stageRef.current?.setEraProgress(prog);
       stageRef.current?.setShotProgress(prog);
 
@@ -1094,9 +1385,17 @@ function AppInner() {
 
   const handleToggleStoryScript = useCallback(() => {
     soundRef.current?.unlock();
+    ensureMasterAudioMixerConnected();
+    void resumeUiAudioContext();
     soundRef.current?.stopVoiceover();
     isStartingRef.current = false;
     lastTriggeredShotIdxRef.current = -1;
+    lastSfxShotIdxRef.current = -1;
+    chatReplySfxShotIdxRef.current = -1;
+    chanceLandSfxShotIdxRef.current = -1;
+    slamStampSfxShotIdxRef.current = -1;
+    lastAudioTickTimeRef.current = -1;
+    audioPlayFailedRef.current = false;
     if (masterAudioRef.current) {
       masterAudioRef.current.pause();
       masterAudioRef.current.currentTime = 0;
@@ -1115,7 +1414,13 @@ function AppInner() {
     beginShotSession('script');
     setScriptIndex(0);
     setScriptPlaying(true);
-  }, [scriptPlaying, storyShots.length, clearCornerDiceChoreography, beginShotSession]);
+  }, [
+    scriptPlaying,
+    storyShots.length,
+    clearCornerDiceChoreography,
+    beginShotSession,
+    ensureMasterAudioMixerConnected,
+  ]);
 
   // Auto-Play Movie Mode Choreography (5 steps per era -> next era -> Report Card finale)
   const enterMovieStep = useCallback(
@@ -1304,6 +1609,8 @@ function AppInner() {
 
   const handleTogglePlay = useCallback(() => {
     soundRef.current?.unlock();
+    ensureMasterAudioMixerConnected();
+    void resumeUiAudioContext();
     if (scriptPlaying) {
       clearCornerDiceChoreography();
       setScriptPlaying(false);
@@ -1323,7 +1630,15 @@ function AppInner() {
       }
       return !playing;
     });
-  }, [scriptPlaying, movieMode, eraIndex, episode.eras.length, clearCornerDiceChoreography, isTurnZero]);
+  }, [
+    scriptPlaying,
+    movieMode,
+    eraIndex,
+    episode.eras.length,
+    clearCornerDiceChoreography,
+    isTurnZero,
+    ensureMasterAudioMixerConnected,
+  ]);
 
   useEffect(() => {
     if ((movieMode || scriptPlaying) && isTurnZero) {
@@ -1347,7 +1662,12 @@ function AppInner() {
 
   const handleLoadEpisode = useCallback(
     (nextEpisode: EpisodeData) => {
+      ensureMasterAudioMixerConnected();
+      void resumeUiAudioContext();
       clearCornerDiceChoreography();
+      chatReplySfxShotIdxRef.current = -1;
+      chanceLandSfxShotIdxRef.current = -1;
+      slamStampSfxShotIdxRef.current = -1;
       setMovieMode(false);
       setMoviePaused(false);
       setScriptPlaying(false);
@@ -1369,14 +1689,20 @@ function AppInner() {
       setStoryShots(rawShots.map((s) => normalizeStoryShot(s, maxEra)));
       setEpisode(nextEpisode);
     },
-    [clearCornerDiceChoreography, setActiveRegionId],
+    [clearCornerDiceChoreography, setActiveRegionId, ensureMasterAudioMixerConnected],
   );
 
   const handleLoadStoryScript = useCallback(
     (shots: StoryShot[]) => {
+      ensureMasterAudioMixerConnected();
+      void resumeUiAudioContext();
       clearCornerDiceChoreography();
       isStartingRef.current = false;
       lastTriggeredShotIdxRef.current = -1;
+      lastSfxShotIdxRef.current = -1;
+      chatReplySfxShotIdxRef.current = -1;
+      chanceLandSfxShotIdxRef.current = -1;
+      slamStampSfxShotIdxRef.current = -1;
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
@@ -1395,6 +1721,19 @@ function AppInner() {
       setActiveCutscene(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveYearDial(null);
+      setActivePaperCard(null);
+      setActiveChatBubble(null);
+      setActiveArcGauge(null);
+      setActiveChanceRoll(null);
+      setActiveOdometer(null);
+      setActiveFlipCalendar(null);
+      setActiveSlamStamp(null);
+      setActiveScoreboard(null);
+      setActiveMapEvent(null);
+      setActiveCutawayPlate(null);
+      setActiveHeadlineCard(null);
+      setActiveSplitCompare(null);
       const maxEra = Math.max(0, episode.eras.length - 1);
       setStoryShots(shots.map((s) => normalizeStoryShot(s, maxEra)));
       setScriptIndex(0);
@@ -1402,7 +1741,12 @@ function AppInner() {
       syncShotProgressDom(0);
       stageRef.current?.setEraProgress(0);
     },
-    [clearCornerDiceChoreography, episode.eras.length, syncShotProgressDom],
+    [
+      clearCornerDiceChoreography,
+      episode.eras.length,
+      syncShotProgressDom,
+      ensureMasterAudioMixerConnected,
+    ],
   );
 
   const handleSelectStageMode = useCallback(
@@ -1465,6 +1809,19 @@ function AppInner() {
       setActiveSpotlightMetric(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveYearDial(null);
+      setActivePaperCard(null);
+      setActiveChatBubble(null);
+      setActiveArcGauge(null);
+      setActiveChanceRoll(null);
+      setActiveOdometer(null);
+      setActiveFlipCalendar(null);
+      setActiveSlamStamp(null);
+      setActiveScoreboard(null);
+      setActiveMapEvent(null);
+      setActiveCutawayPlate(null);
+      setActiveHeadlineCard(null);
+      setActiveSplitCompare(null);
       setColdOpenShotMeta(null);
       setShowMemo(false);
       setInspectedTerritory(null);
@@ -1552,42 +1909,49 @@ function AppInner() {
     stopVideoRecording();
   }, [clearCornerDiceChoreography, stopVideoRecording]);
 
-  const handleSelectVoiceoverFile = useCallback(async (file: File | null) => {
-    if (masterAudioUrlRef.current) {
-      URL.revokeObjectURL(masterAudioUrlRef.current);
-      masterAudioUrlRef.current = null;
-    }
-    isStartingRef.current = false;
-    soundRef.current?.clearVoiceover();
-    if (!file) {
-      if (masterAudioRef.current) {
-        masterAudioRef.current.pause();
-        masterAudioRef.current.removeAttribute('src');
-        masterAudioRef.current.load();
+  const handleSelectVoiceoverFile = useCallback(
+    async (file: File | null) => {
+      if (masterAudioUrlRef.current) {
+        URL.revokeObjectURL(masterAudioUrlRef.current);
+        masterAudioUrlRef.current = null;
       }
-      setVoiceoverFileName(null);
-      return;
-    }
-    try {
-      soundRef.current?.unlock();
-      const objUrl = URL.createObjectURL(file);
-      masterAudioUrlRef.current = objUrl;
-      if (masterAudioRef.current) {
-        masterAudioRef.current.pause();
-        masterAudioRef.current.src = objUrl;
-        masterAudioRef.current.currentTime = 0;
-        masterAudioRef.current.load();
+      isStartingRef.current = false;
+      soundRef.current?.clearVoiceover();
+      if (!file) {
+        if (masterAudioRef.current) {
+          masterAudioRef.current.pause();
+          masterAudioRef.current.removeAttribute('src');
+          masterAudioRef.current.load();
+        }
+        setVoiceoverFileName(null);
+        return;
       }
-      setVoiceoverFileName(file.name);
-    } catch {
-      setVoiceoverFileName(null);
-    }
-  }, []);
+      try {
+        soundRef.current?.unlock();
+        ensureMasterAudioMixerConnected();
+        await resumeUiAudioContext();
+        const objUrl = URL.createObjectURL(file);
+        masterAudioUrlRef.current = objUrl;
+        if (masterAudioRef.current) {
+          masterAudioRef.current.pause();
+          masterAudioRef.current.src = objUrl;
+          masterAudioRef.current.currentTime = 0;
+          masterAudioRef.current.load();
+        }
+        setVoiceoverFileName(file.name);
+      } catch {
+        setVoiceoverFileName(null);
+      }
+    },
+    [ensureMasterAudioMixerConnected],
+  );
 
   const handleStartRecordVideo = useCallback(
     async (target: RecordModeTarget) => {
       setRecordError(null);
       soundRef.current?.unlock();
+      ensureMasterAudioMixerConnected();
+      await resumeUiAudioContext();
       if (target === 'script' && storyShots.length === 0) {
         setRecordError('Error: No Story Script shots are loaded to record.');
         return;
@@ -1600,6 +1964,10 @@ function AppInner() {
       // Cleanly pause & reset single <audio> element before requesting capture
       isStartingRef.current = false;
       lastTriggeredShotIdxRef.current = -1;
+      lastSfxShotIdxRef.current = -1;
+      chatReplySfxShotIdxRef.current = -1;
+      chanceLandSfxShotIdxRef.current = -1;
+      slamStampSfxShotIdxRef.current = -1;
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
@@ -1608,9 +1976,10 @@ function AppInner() {
       }
 
       try {
-        // FIRST await getDisplayMedia (inside user gesture); pass null so ONLY displayStream tracks are recorded
+        // FIRST await getDisplayMedia (inside user gesture); attach shared MediaStreamDestination mixed audio track
+        const mixedAudioStream = getMixedRecordingAudioStream();
         const recorder = await CanvasVideoRecorder.start(
-          null,
+          mixedAudioStream,
           {
             episodeTitle: episode.episodeTitle,
             recordTarget: target,
@@ -1693,6 +2062,7 @@ function AppInner() {
       clearSavedRecording,
       beginShotSession,
       enterMovieStep,
+      ensureMasterAudioMixerConnected,
     ],
   );
 
@@ -1720,18 +2090,22 @@ function AppInner() {
       }
     };
     document.addEventListener('visibilitychange', onVisChange);
+    const prevTitle = document.title;
     const t = window.setInterval(() => {
       const rec = recorderRef.current;
       if (!rec) return;
+      const elapsedStr = `REC ${fmt(rec.getElapsedSec())} / ${fmt(totalSec)}`;
       if (recTimerTextRef.current) {
-        recTimerTextRef.current.textContent = `REC ${fmt(rec.getElapsedSec())} / ${fmt(totalSec)}`;
+        recTimerTextRef.current.textContent = elapsedStr;
       }
       const live = rec.hasLiveAudio();
+      document.title = `● ${elapsedStr}${live ? ' · AUDIO LIVE' : ' · NO AUDIO'} — ${prevTitle}`;
       setRecHasLiveAudio((prev) => (prev === live ? prev : live));
     }, 250);
     return () => {
       document.removeEventListener('visibilitychange', onVisChange);
       clearInterval(t);
+      document.title = prevTitle;
     };
   }, [recordingTarget, storyShots]);
 
@@ -1840,7 +2214,7 @@ function AppInner() {
       } else if (key === 'f') {
         e.preventDefault();
         handleToggleOverlay(overlay === 'families' ? 'none' : 'families');
-      } else if (key === 'h') {
+      } else if (key === 'h' && recordingTarget === null) {
         e.preventDefault();
         setCleanRecordMode((prev) => !prev);
       } else if (key === 'i' && overlay === 'none') {
@@ -1864,6 +2238,11 @@ function AppInner() {
         setScriptPlaying(false);
         setScriptCaption(null);
         setStageMode((prev) => (prev === 'offices' ? 'map' : 'offices'));
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 's') {
+        if (recordingTarget !== null) {
+          e.preventDefault();
+          handleStopRecordVideo();
+        }
       } else if (key === 's' && overlay === 'none') {
         e.preventDefault();
         clearCornerDiceChoreography();
@@ -1975,18 +2354,35 @@ function AppInner() {
       ? `${activeChartShot.headline} — ${activeChartShot.sub}`
       : activeChartShot?.headline || activeChartShot?.sub || scriptCaption || null;
 
-  const isCutsceneBeat = Boolean(
-    activeCutscene ||
-      activeForkCue ||
-      overlay === 'families' ||
-      overlay === 'coldOpen' ||
-      overlay === 'newspaper' ||
-      overlay === 'rawQuote' ||
-      overlay === 'reportCard',
-  );
-  const isSpotlightBeat = Boolean(activeSpotlightMetric);
-  const hideSecondaryLowerFrame =
-    stageMode === 'offices' || isCutsceneBeat || isSpotlightBeat || Boolean(activeDataSlide);
+  const overlayPlan = resolveOverlayPriority({
+    overlay,
+    stageMode,
+    hudMode,
+    scriptPlaying,
+    shotTextVisible,
+    scriptCaption,
+    activeChart,
+    activeForkCue,
+    activeCutscene,
+    activeSpotlightMetric,
+    activeYearDial,
+    activeDataSlide,
+    activeScoreboard,
+    activeSplitCompare,
+    activeCutawayPlate,
+    activeChanceRoll,
+    activePaperCard,
+    activeHeadlineCard,
+    activeChatBubble,
+    activeCallout,
+    activeArcGauge,
+    activeFlipCalendar,
+    activeOdometer,
+    activeSlamStamp,
+    activeMapEvent,
+  });
+  overlayPlanRef.current = overlayPlan;
+  const hideSecondaryLowerFrame = overlayPlan.hideSecondaryLowerFrame;
 
   return (
     <div
@@ -2056,55 +2452,14 @@ function AppInner() {
               return next;
             });
           }}
+          showBottomDashboard={showBottomDashboard}
+          onToggleBottomDashboard={() => setShowBottomDashboard((v) => !v)}
         />
       )}
 
-      {/* Fixed corner REC pill while recording (blinking dot + REC 0:00 / total + Stop & Save) */}
-      {recordingTarget !== null && (() => {
-        let cursorSec = 0;
-        for (const s of storyShots) {
-          const start = s.tStart !== undefined ? s.tStart : cursorSec;
-          const durSec = Math.max(0.4, (s.durationMs ?? 4000) / 1000);
-          const end = s.tEnd !== undefined && s.tEnd > start ? s.tEnd : start + durSec;
-          cursorSec = Math.max(cursorSec, end);
-        }
-        const totalSec = Math.max(0, Math.round(cursorSec));
-        const fmt = (sec: number) =>
-          `${Math.floor(sec / 60)}:${String(Math.max(0, Math.floor(sec % 60))).padStart(2, '0')}`;
-        return (
-          <div className="fixed top-2.5 right-3 z-50 flex items-center gap-2 rounded-full border border-rose-500/65 bg-[#180a0e]/92 backdrop-blur-[2px] px-3 py-1.5 text-[11px] font-mono text-rose-100 shadow-2xl">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
-            <span ref={recTimerTextRef} className="font-bold tracking-wider">
-              REC 0:00 / {fmt(totalSec)}
-            </span>
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold tracking-wide ${
-                recHasLiveAudio
-                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                  : 'border-red-400/70 bg-red-600/30 text-red-200'
-              }`}
-            >
-              {recHasLiveAudio ? 'AUDIO: LIVE' : 'AUDIO: MISSING'}
-            </span>
-            {tabHiddenDuringRec && (
-              <span
-                title="Chrome throttles WebGL when this tab is hidden or minimized"
-                className="rounded-full border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-bold text-amber-200"
-              >
-                Tab Hidden
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={handleStopRecordVideo}
-              title="Stop Recording & Save .webm (Esc)"
-              className="ml-1 rounded-full bg-rose-600 hover:bg-rose-500 px-2.5 py-0.5 text-[10px] font-bold text-white transition-colors cursor-pointer"
-            >
-              Stop &amp; Save
-            </button>
-          </div>
-        );
-      })()}
+      {/* Zero in-viewport REC / AUDIO / Stop chrome during active capture so nothing bakes into .webm.
+          Stop remains reachable via Esc, Ctrl/Cmd+Shift+S, or the browser's native Stop sharing button.
+          Live elapsed status is reflected strictly in the Chrome tab title (outside the captured frame). */}
 
       {/* Tiny transparent hover-only corner pill when UI is hidden manually (not recording) */}
       {cleanRecordMode && recordingTarget === null && (
@@ -2120,8 +2475,8 @@ function AppInner() {
         </div>
       )}
 
-      {/* Clear on-screen recording error banner (never silently fail) */}
-      {recordError && (
+      {/* Clear on-screen recording error banner (only outside active capture) */}
+      {recordingTarget === null && recordError && (
         <div
           role="alert"
           className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92%] flex items-start justify-between gap-3 rounded-xl border border-rose-500/70 bg-[#1c0d12]/95 backdrop-blur-[2px] px-4 py-2.5 text-xs text-rose-100 shadow-2xl"
@@ -2142,8 +2497,8 @@ function AppInner() {
         </div>
       )}
 
-      {/* Persistent green Saved Recording card (stays until user clicks Dismiss or starts a NEW recording) */}
-      {savedRecording && (() => {
+      {/* Persistent green Saved Recording toast (only after recording stops) */}
+      {recordingTarget === null && savedRecording && (() => {
         const sizeLabel =
           savedRecording.bytes >= 1024 * 1024
             ? `${(savedRecording.bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -2200,14 +2555,26 @@ function AppInner() {
           controls
           preload="auto"
           className="h-7 flex-1 min-w-0"
+          onPlay={() => {
+            ensureMasterAudioMixerConnected();
+            void resumeUiAudioContext();
+          }}
           onEnded={() => {
             if (recorderRef.current) {
               scheduleNaturalStop();
             }
           }}
+          onSeeking={() => {
+            isAudioSeekingRef.current = true;
+            suppressSfxDuringSeekRef.current = true;
+          }}
           onSeeked={(ev) => {
             const t = ev.currentTarget.currentTime;
-            if (!Number.isFinite(t) || storyShots.length === 0) return;
+            if (!Number.isFinite(t) || storyShots.length === 0) {
+              isAudioSeekingRef.current = false;
+              suppressSfxDuringSeekRef.current = false;
+              return;
+            }
             let cursor = 0;
             let activeIdx = 0;
             let activeStart = 0;
@@ -2232,22 +2599,31 @@ function AppInner() {
             }
             const shot = storyShots[activeIdx];
             if (shot) {
+              suppressSfxDuringSeekRef.current = true;
               lastTriggeredShotIdxRef.current = activeIdx;
+              lastSfxShotIdxRef.current = activeIdx;
+              chatReplySfxShotIdxRef.current = activeIdx;
+              chanceLandSfxShotIdxRef.current = activeIdx;
+              slamStampSfxShotIdxRef.current = activeIdx;
+              lastAudioTickTimeRef.current = t;
               setScriptIndex(activeIdx);
-              applyStoryShotRef.current(shot, activeIdx);
+              applyStoryShotRef.current(shot, activeIdx, false);
               const rawSub = shot.subtitle ?? shot.caption ?? null;
               setScriptCaption(
                 rawSub && t >= activeTextIn && t <= activeTextOut ? rawSub : null,
               );
-              const prog = Math.max(
-                0,
-                Math.min(1, (t - activeStart) / Math.max(0.5, activeEnd - activeStart)),
-              );
+              const span = Math.max(0.5, activeEnd - activeStart);
+              const elapsedSec = Math.max(0, t - activeStart);
+              const prog = Math.max(0, Math.min(1, elapsedSec / span));
               setIsEraLock(prog >= 0.9);
-              syncShotProgressDom(prog);
+              syncShotProgressDom(prog, elapsedSec, span, true);
               stageRef.current?.setEraProgress(prog);
               stageRef.current?.setShotProgress(prog);
             }
+            window.requestAnimationFrame(() => {
+              isAudioSeekingRef.current = false;
+              suppressSfxDuringSeekRef.current = false;
+            });
           }}
         />
       </div>
@@ -2257,53 +2633,84 @@ function AppInner() {
         <div ref={canvasHostRef} className="absolute inset-0" />
 
         {/* Horizon Era Half-Clock Dial Arc behind slabs */}
-        {stageMode === 'map' && overlay === 'none' && hudMode === 'full' && !activeDataSlide && (
-          <HorizonEraClock
-            eraLabel={currentEraLabel}
-            isEraLock={isEraLock}
-            isTurnZero={isTurnZero}
-          />
-        )}
-
-        {/* Minimal single top pill strip when hudMode === 'minimal' */}
-        {hudMode === 'minimal' &&
-          !activeDataSlide &&
+        {stageMode === 'map' &&
           overlay === 'none' &&
-          stageMode !== 'offices' && (
-            <MinimalTopHud
-              models={episode.models}
-              eraIndex={eraIndex}
+          hudMode === 'full' &&
+          !overlayPlan.isFocalOverlay && (
+            <HorizonEraClock
+              eraLabel={currentEraLabel}
+              isEraLock={isEraLock}
               isTurnZero={isTurnZero}
-              onSelectFocus={(modelId) => {
-                if (
-                  modelId === 'chatgpt' ||
-                  modelId === 'claude' ||
-                  modelId === 'grok' ||
-                  modelId === 'real'
-                ) {
-                  handleSelectFocus(focus === modelId ? 'all' : modelId);
-                }
-              }}
             />
           )}
 
-        {/* Compact mid-right floating callout card */}
-        {activeCallout &&
-          !activeDataSlide &&
-          (!scriptPlaying || shotTextVisible) &&
-          overlay === 'none' && <FloatingCalloutCard callout={activeCallout} />}
+        {/* Minimal single top pill strip when hudMode === 'minimal' */}
+        {overlayPlan.showMinimalTopHud && (
+          <MinimalTopHud
+            models={episode.models}
+            eraIndex={eraIndex}
+            isTurnZero={isTurnZero}
+            onSelectFocus={(modelId) => {
+              if (
+                modelId === 'chatgpt' ||
+                modelId === 'claude' ||
+                modelId === 'grok' ||
+                modelId === 'real'
+              ) {
+                handleSelectFocus(focus === modelId ? 'all' : modelId);
+              }
+            }}
+          />
+        )}
 
-        {/* Full-screen deep-navy (#0f172a) interstitial data slide */}
-        {activeDataSlide && overlay === 'none' && (
-          <DataSlideOverlay
-            slide={activeDataSlide}
+        {/* Clock-locked 2D Documentary Overlays */}
+        {(overlayPlan.showCallout ||
+          overlayPlan.showMapEvent ||
+          overlayPlan.showDataSlide ||
+          overlayPlan.showPaperCard ||
+          overlayPlan.showHeadlineCard ||
+          overlayPlan.showCutawayPlate ||
+          overlayPlan.showSplitCompare ||
+          overlayPlan.showScoreboard ||
+          overlayPlan.showFlipCalendar ||
+          overlayPlan.showOdometer ||
+          overlayPlan.showArcGauge ||
+          overlayPlan.showChatBubble ||
+          overlayPlan.showChanceRoll ||
+          overlayPlan.showSlamStamp ||
+          overlayPlan.showYearDial) && (
+          <ShotClockOverlayLayer
+            subscribeClock={subscribeShotClock}
+            getClockSnapshot={getShotClockSnapshot}
+            overlayPlan={overlayPlan}
             eraLabel={currentEraLabel}
-            onClose={() => setActiveDataSlide(null)}
+            eraIndex={eraIndex}
+            isTurnZero={isTurnZero}
+            models={episode.models}
+            scriptPlaying={scriptPlaying}
+            scriptIndex={scriptIndex}
+            activeDataSlide={activeDataSlide}
+            activeFlipCalendar={activeFlipCalendar}
+            activeOdometer={activeOdometer}
+            activeArcGauge={activeArcGauge}
+            activeChatBubble={activeChatBubble}
+            activeChanceRoll={activeChanceRoll}
+            activeSlamStamp={activeSlamStamp}
+            activeYearDial={activeYearDial}
+            activeMapEvent={activeMapEvent}
+            activeCallout={activeCallout}
+            activePaperCard={activePaperCard}
+            activeScoreboard={activeScoreboard}
+            activeCutawayPlate={activeCutawayPlate}
+            activeHeadlineCard={activeHeadlineCard}
+            activeSplitCompare={activeSplitCompare}
+            onCloseDataSlide={() => setActiveDataSlide(null)}
+            onClosePaperCard={() => setActivePaperCard(null)}
           />
         )}
 
         {/* GPU-friendly Spotlight Focus Zoom Overlay */}
-        {activeSpotlightMetric && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
+        {overlayPlan.showSpotlight && activeSpotlightMetric && (
           <SpotlightZoomOverlay
             metric={activeSpotlightMetric}
             models={episode.models}
@@ -2316,7 +2723,7 @@ function AppInner() {
         )}
 
         {/* Non-graphic Tactical Fork Cue Overlay */}
-        {activeForkCue && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
+        {overlayPlan.showForkCue && activeForkCue && (
           <ForkCueOverlay
             key={`${activeForkCue}-${eraIndex}`}
             cueId={activeForkCue}
@@ -2326,7 +2733,7 @@ function AppInner() {
         )}
 
         {/* Optional Story JSON Editorial Silhouette Cutscene (1971 Refugee / Border Crossing at z-40) */}
-        {activeCutscene && !activeForkCue && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
+        {overlayPlan.showCutscene && activeCutscene && (
           <div
             key={`cutscene-${scriptPlaying ? scriptIndex : 'manual'}-${activeCutscene.sceneType}`}
             role="region"
@@ -2357,7 +2764,7 @@ function AppInner() {
         )}
 
         {/* V2 Shared-World Civ Mode Territory & Chokepoint Inspector */}
-        {stageMode === 'world' && overlay === 'none' && !isCutsceneBeat && !isSpotlightBeat && (
+        {stageMode === 'world' && overlay === 'none' && !hideSecondaryLowerFrame && (
           <>
             <TerritoryInspectorCard
               worldName={
@@ -2473,8 +2880,20 @@ function AppInner() {
           </div>
         )}
 
-        {/* Map Mode single-slab zoom callout */}
-        {stageMode === 'map' && focusedModel && focusedEra && (
+        {/* Map Mode single-slab zoom callout (suppressed during takeovers / colliding top-left badges) */}
+        {stageMode === 'map' &&
+          overlay === 'none' &&
+          !overlayPlan.isFullTakeover &&
+          !overlayPlan.showMinimalTopHud &&
+          !(overlayPlan.showFlipCalendar && (activeFlipCalendar?.position ?? 'top-left') === 'top-left') &&
+          !(overlayPlan.showOdometer && overlayPlan.odometerPosition === 'top-left') &&
+          !(overlayPlan.showArcGauge && activeArcGauge?.position === 'top-left') &&
+          overlayPlan.primaryKind !== 'chanceRoll' &&
+          overlayPlan.primaryKind !== 'paperCard' &&
+          overlayPlan.primaryKind !== 'cutscene' &&
+          overlayPlan.primaryKind !== 'forkCue' &&
+          focusedModel &&
+          focusedEra && (
           <div className="pointer-events-none absolute top-4 left-5 z-10 max-w-md rounded-lg border border-slate-700/80 bg-[#0b101c]/92 px-3.5 py-2">
             <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-slate-400">
               <span
@@ -2614,9 +3033,15 @@ function AppInner() {
                     if (cleanRecordMode) return;
                     setFocus((prev) => (prev === m.id ? 'all' : m.id));
                   }}
-                  className={`relative h-full border-x-2 flex flex-col justify-between p-3.5 transition-opacity duration-300 ${
+                  className={`relative h-full border-x-2 flex flex-col justify-between p-3.5 transition-all duration-300 ${
                     cleanRecordMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
-                  } ${isSpeaker ? 'opacity-100' : 'opacity-45'}`}
+                  } ${
+                    hasSpeakerFocus && isSpeaker
+                      ? 'opacity-100 ring-1 ring-inset ring-amber-400/50 bg-transparent'
+                      : isSpeaker
+                        ? 'opacity-100'
+                        : 'opacity-30 bg-[#04070f]/35'
+                  }`}
                   style={{ borderColor: m.color }}
                 >
                   {/* Top Office Nameplate */}
@@ -2653,8 +3078,8 @@ function AppInner() {
                     </div>
                   </div>
 
-                  {/* During Story Script / active subtitle pill, collapse duplicate lower-frame office boxes */}
-                  {!scriptPlaying && scriptCaption === null && (
+                  {/* Office Quote Boxes: shown only when overlayPlan allows (auto-suppresses narrator subtitle) */}
+                  {overlayPlan.showOfficeQuoteBoxes && (
                     <div
                       className={`rounded-lg backdrop-blur-[2px] border px-3 py-2 shadow-xl transition-all mb-8 ${
                         isReal ? 'bg-[#161411]/86' : 'bg-[#080b14]/86'
@@ -2720,40 +3145,27 @@ function AppInner() {
             );
           })()}
 
-        {/* 16:9 Documentary Chart Overlay Card (suppressed during offices/cutscene/spotlight beats) */}
-        {activeChart &&
-          !hideSecondaryLowerFrame &&
-          (!scriptPlaying || shotTextVisible) &&
-          overlay === 'none' && (
-            <DocumentaryChartOverlay
-              chartType={activeChart}
-              models={episode.models}
-              eras={episode.eras}
-              eraIndex={eraIndex}
-              contextCaption={chartContextCaption}
-              onSelectChartType={(t) => setActiveChart(t)}
-              onClose={() => setActiveChart(null)}
-            />
-          )}
+        {/* 16:9 Documentary Chart Overlay Card (suppressed by priority manager during takeovers/offices/popups) */}
+        {overlayPlan.showChart && activeChart && !hideSecondaryLowerFrame && (
+          <DocumentaryChartOverlay
+            chartType={activeChart}
+            models={episode.models}
+            eras={episode.eras}
+            eraIndex={eraIndex}
+            contextCaption={chartContextCaption}
+            onSelectChartType={(t) => setActiveChart(t)}
+            onClose={() => setActiveChart(null)}
+          />
+        )}
 
-        {/* Compact Translucent Lower-Third Subtitle Pill */}
-        {scriptPlaying && scriptCaption && overlay === 'none' && (
-          <div
-            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 overflow-hidden max-w-xl w-fit max-w-[82%] rounded-full border border-white/15 bg-[#080c16]/80 backdrop-blur-[2px] px-4 py-1.5 text-center shadow-lg transition-all ${
-              activeChart ? 'top-3' : 'bottom-2.5'
-            }`}
-          >
-            <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-white/10">
-              <div
-                ref={subtitleProgressBarRef}
-                className="h-full w-full origin-left bg-amber-300"
-                style={{ transform: 'scaleX(var(--shot-progress, 0))' }}
-              />
-            </div>
-            <p className="text-[11px] md:text-xs font-medium text-slate-100/95 leading-snug">
-              {scriptCaption}
-            </p>
-          </div>
+        {/* YouTube-ready lower-third narrator subtitle pill (safe bottom margin, clean wrap, clock-locked highlight) */}
+        {overlayPlan.showSubtitle && scriptCaption && (
+          <NarratorSubtitle
+            caption={scriptCaption}
+            dockTop={overlayPlan.showChart}
+            subscribeClock={subscribeShotClock}
+            getClockSnapshot={getShotClockSnapshot}
+          />
         )}
 
         {/* Compact Bottom-Right Corner Dice Toast (suppressed during offices/cutscene/spotlight beats) */}
@@ -2773,9 +3185,9 @@ function AppInner() {
         {currentFateVerdict &&
           overlay === 'none' &&
           !cornerDiceState?.visible &&
-          !activeChart &&
+          !overlayPlan.showChart &&
           !hideSecondaryLowerFrame &&
-          !(scriptPlaying && scriptCaption) && (
+          !overlayPlan.showSubtitle && (
             <JudgeVerdictBadge
               verdict={currentFateVerdict}
               cleanRecordMode={cleanRecordMode}
@@ -2805,8 +3217,8 @@ function AppInner() {
         )}
       </main>
 
-      {/* Secondary lower-frame race sparkline & stat strips (suppressed during offices, cutscenes, spotlight beats, data slides, or minimal HUD) */}
-      {!hideSecondaryLowerFrame && hudMode === 'full' && (
+      {/* Secondary lower-frame race sparkline & stat strips (hidden by default during story playback for full-frame 3D capture) */}
+      {!hideSecondaryLowerFrame && hudMode === 'full' && (!scriptPlaying || showBottomDashboard) && (
         <>
           <RaceSparkline
             eras={episode.eras}

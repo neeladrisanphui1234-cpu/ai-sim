@@ -343,11 +343,9 @@ export class OfficesWorld {
     const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.05) : 0.016;
     const panelCount = Math.max(1, this.panels.length);
     const subW = Math.max(1, Math.floor(safeW / panelCount));
-    const clampedP =
-      shotProgress !== null && Number.isFinite(shotProgress)
-        ? THREE.MathUtils.clamp(shotProgress, 0, 1)
-        : 0;
-    const shotEaseOut = 1 - Math.pow(1 - clampedP, 3);
+    const hasShotClock = shotProgress !== null && Number.isFinite(shotProgress);
+    const clampedP = hasShotClock ? THREE.MathUtils.clamp(shotProgress!, 0, 1) : 0;
+    const shotMono = hasShotClock ? 0.45 * (1 - Math.pow(1 - clampedP, 2)) + 0.55 * clampedP : 0;
 
     renderer.setScissorTest(true);
     try {
@@ -367,15 +365,19 @@ export class OfficesWorld {
         panel.camera.updateProjectionMatrix();
 
         const isActiveSpeaker = hasSpeaker && panel.id === speakerFocus;
-        const zoomOffset = shotProgress !== null && isActiveSpeaker ? -0.18 * shotEaseOut : 0;
+        const zoomOffset = hasShotClock
+          ? (isActiveSpeaker ? -0.24 : hasSpeaker ? -0.06 : -0.14) * shotMono
+          : Math.sin(elapsed * 0.28 + idx * 0.7) * 0.05;
         const targetZ = (isActiveSpeaker ? 2.52 : hasSpeaker ? 4.15 : 3.6) + zoomOffset;
-        const targetY = isActiveSpeaker ? 1.38 - 0.04 * shotEaseOut : hasSpeaker ? 1.52 : 1.44;
-        const targetDim = isActiveSpeaker ? 1.15 : hasSpeaker ? 0.38 : 1.0;
+        const targetY =
+          (isActiveSpeaker ? 1.38 - 0.05 * shotMono : hasSpeaker ? 1.52 : 1.44) +
+          Math.cos(elapsed * 0.24 + idx) * 0.015;
+        const targetDim = isActiveSpeaker ? 1.18 : hasSpeaker ? 0.34 : 1.0;
         const targetLiftY = isActiveSpeaker ? 0.09 : hasSpeaker ? -0.02 : 0;
         const targetScale = isActiveSpeaker ? 1.06 : hasSpeaker ? 0.96 : 1.0;
 
-        panel.camZ = THREE.MathUtils.damp(panel.camZ, targetZ, 4.2, safeDelta);
-        panel.camY = THREE.MathUtils.damp(panel.camY, targetY, 4.2, safeDelta);
+        panel.camZ = THREE.MathUtils.damp(panel.camZ, targetZ, 4.0, safeDelta);
+        panel.camY = THREE.MathUtils.damp(panel.camY, targetY, 4.0, safeDelta);
         panel.dimFactor = THREE.MathUtils.damp(panel.dimFactor, targetDim, 4.5, safeDelta);
         panel.hoverLift = THREE.MathUtils.damp(panel.hoverLift, targetLiftY, 5.2, safeDelta);
         panel.hoverScale = THREE.MathUtils.damp(panel.hoverScale, targetScale, 5.2, safeDelta);
@@ -397,7 +399,9 @@ export class OfficesWorld {
         panel.halo.rotation.y = elapsed * 0.4;
         panel.coreMat.emissiveIntensity = (isActiveSpeaker ? 1.65 : 1.2) * panel.dimFactor;
 
-        const camX = 0;
+        const camX =
+          (isActiveSpeaker ? 0.07 * Math.sin(shotMono * Math.PI * 0.45) : 0) +
+          Math.sin(elapsed * 0.34 + idx * 0.9) * (isActiveSpeaker ? 0.045 : 0.03);
         const camY = panel.camY;
         const camZ = panel.camZ;
         panel.camera.position.set(

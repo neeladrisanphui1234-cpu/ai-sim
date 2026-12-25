@@ -125,6 +125,7 @@ export class CanvasVideoRecorder {
   private mediaRecorder: MediaRecorder;
   private displayStream: MediaStream;
   private combinedStream: MediaStream;
+  private ownsAudioTracks = true;
   private chunks: Blob[] = [];
   private startPerfMs: number;
   private recordedAtIso: string;
@@ -204,14 +205,20 @@ export class CanvasVideoRecorder {
 
   constructor(
     displayStream: MediaStream,
-    _audioStream: MediaStream | null,
+    audioStream: MediaStream | null,
     metadata: VideoRecorderMetadata,
     onStreamEnded?: () => void,
   ) {
     this.displayStream = displayStream;
-    // Strictly use ONLY the tracks returned by getDisplayMedia — never attach a second audio track
-    const tracks: MediaStreamTrack[] = [...displayStream.getTracks()];
-    void _audioStream;
+    const mixedAudioTracks = audioStream ? audioStream.getAudioTracks() : [];
+    const hasMixedAudio = mixedAudioTracks.length > 0;
+    this.ownsAudioTracks = !hasMixedAudio;
+
+    // Record displayStream video + the shared MediaStreamDestination mixed audio track (<audio> + uiSfx),
+    // falling back to displayStream's captured tab audio if no mixed stream is attached.
+    const tracks: MediaStreamTrack[] = hasMixedAudio
+      ? [...displayStream.getVideoTracks(), ...mixedAudioTracks]
+      : [...displayStream.getTracks()];
 
     const primaryVideoTrack = displayStream.getVideoTracks()[0];
     if (primaryVideoTrack && onStreamEnded) {
@@ -275,9 +282,13 @@ export class CanvasVideoRecorder {
   }
 
   public hasLiveAudio(): boolean {
-    return this.displayStream
+    const mixedLive = this.combinedStream
       .getAudioTracks()
       .some((t) => t.readyState === 'live' && t.enabled);
+    const displayLive = this.displayStream
+      .getAudioTracks()
+      .some((t) => t.readyState === 'live' && t.enabled);
+    return mixedLive || displayLive;
   }
 
   public getElapsedSec(): number {
@@ -321,13 +332,15 @@ export class CanvasVideoRecorder {
           // Ignore track stop failure
         }
       });
-      this.combinedStream.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // Ignore track stop failure
-        }
-      });
+      if (this.ownsAudioTracks) {
+        this.combinedStream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // Ignore track stop failure
+          }
+        });
+      }
 
       const outputMime = this.mediaRecorder.mimeType || this.mimeType || 'video/webm';
       const videoBlob = new Blob(this.chunks, { type: outputMime });

@@ -1662,7 +1662,13 @@ export class SharedWorldStage {
     };
   }
 
-  public update(delta: number, elapsed: number, aspect: number, speedMult = 1): void {
+  public update(
+    delta: number,
+    elapsed: number,
+    aspect: number,
+    speedMult = 1,
+    shotProgress: number | null = null,
+  ): void {
     const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.05) : 0.016;
     const safeAspect = Number.isFinite(aspect) && aspect > 0.01 ? aspect : 16 / 9;
     delta = safeDelta;
@@ -1688,16 +1694,22 @@ export class SharedWorldStage {
     fog.density = THREE.MathUtils.lerp(0.017, 0.029, crisisNorm);
     this.rimLight.color.setHex(crisisNorm > 0.45 ? 0xf87171 : 0x60a5fa);
 
-    // Damped cubic ease-in-out camera swoop + subtle gimbal breathing/sway
+    const hasShotClock = shotProgress !== null && Number.isFinite(shotProgress);
+    const clampedP = hasShotClock ? THREE.MathUtils.clamp(shotProgress!, 0, 1) : 0;
+    const shotMono = hasShotClock ? 0.45 * (1 - Math.pow(1 - clampedP, 2)) + 0.55 * clampedP : 0;
+
+    // Damped cubic ease-in-out camera swoop + subtle gimbal breathing/sway + shot distance creep
     if (this.camTransitionT < 1 && delta > 0) {
       this.camTransitionT = Math.min(1, this.camTransitionT + delta / 1.15);
       const ease = easeInOutCubic(this.camTransitionT);
       this.camPosCurrent.lerpVectors(this.camPosStart, this.camPosTarget, ease);
       this.camTargetCurrent.lerpVectors(this.camTargetStart, this.camTargetTarget, ease);
     } else {
-      const swayX = Math.sin(elapsed * 0.36) * 0.24;
-      const swayY = Math.cos(elapsed * 0.27) * 0.11;
-      const zoomBeat = Math.sin(elapsed * 0.18) * 0.28;
+      const swayX =
+        (hasShotClock ? 0.34 * Math.sin(shotMono * Math.PI * 0.45) : 0) +
+        Math.sin(elapsed * 0.36) * 0.24;
+      const swayY = (hasShotClock ? -0.14 * shotMono : 0) + Math.cos(elapsed * 0.27) * 0.11;
+      const zoomBeat = hasShotClock ? -0.58 * shotMono : Math.sin(elapsed * 0.18) * 0.28;
       this.camPosCurrent.x = THREE.MathUtils.damp(
         this.camPosCurrent.x,
         this.camPosTarget.x + swayX,
