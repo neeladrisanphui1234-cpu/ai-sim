@@ -139,6 +139,7 @@ function AppInner() {
   );
   const masterAudioRef = useRef<HTMLAudioElement | null>(null);
   const masterAudioUrlRef = useRef<string | null>(null);
+  const isStartingRef = useRef(false);
   const [officeTypedChars, setOfficeTypedChars] = useState(0);
   const [fateVerdicts, setFateVerdicts] = useState<Record<number, EraFateVerdict>>({});
   const [rollTriggerKey, setRollTriggerKey] = useState(0);
@@ -838,13 +839,25 @@ function AppInner() {
 
     const audioEl = masterAudioRef.current;
     const useAudioClock = Boolean(audioEl && audioEl.src && masterAudioUrlRef.current);
+    const prevSfxEnabled = sfxEnabled;
     if (useAudioClock && audioEl) {
-      audioEl.currentTime = 0;
-      audioEl.playbackRate = speed;
-      audioEl.muted = isMuted;
-      void audioEl.play().catch((err) => {
-        console.warn('[MasterClock] Audio play warning (falling back to rAF clock):', err);
-      });
+      // Silence built-in WebAudio/SFX oscillator loops during master MP3/WAV playback
+      soundRef.current?.setSfxEnabled(false);
+      if (!isStartingRef.current) {
+        isStartingRef.current = true;
+        audioEl.pause();
+        audioEl.currentTime = 0;
+        audioEl.playbackRate = speed;
+        audioEl.muted = isMuted;
+        void audioEl
+          .play()
+          .catch((err) => {
+            console.warn('[MasterClock] Audio play warning (falling back to rAF clock):', err);
+          })
+          .finally(() => {
+            isStartingRef.current = false;
+          });
+      }
     }
 
     let lastShotIdx = -1;
@@ -863,6 +876,7 @@ function AppInner() {
           : ((performance.now() - virtualStartPerf) / 1000) * speed;
 
       if (t >= totalDurationSec || (useAudioClock && audioEl?.ended)) {
+        isStartingRef.current = false;
         clearCornerDiceChoreography();
         setEraProgress(1);
         stageRef.current?.setEraProgress(1);
@@ -914,13 +928,17 @@ function AppInner() {
 
     return () => {
       cancelled = true;
+      isStartingRef.current = false;
       window.cancelAnimationFrame(rafId);
       setShotTextVisible(true);
+      if (useAudioClock) {
+        soundRef.current?.setSfxEnabled(prevSfxEnabled);
+      }
       if (audioEl && !audioEl.paused) {
         audioEl.pause();
       }
     };
-  }, [scriptPlaying, storyShots, speed, isMuted, clearCornerDiceChoreography]);
+  }, [scriptPlaying, storyShots, speed, isMuted, sfxEnabled, clearCornerDiceChoreography]);
 
   // Auto-export <10 KB timestamped event_log.json when standalone Play Story Script finishes/stops
   useEffect(() => {
@@ -938,6 +956,12 @@ function AppInner() {
 
   const handleToggleStoryScript = useCallback(() => {
     soundRef.current?.unlock();
+    soundRef.current?.stopVoiceover();
+    isStartingRef.current = false;
+    if (masterAudioRef.current) {
+      masterAudioRef.current.pause();
+      masterAudioRef.current.currentTime = 0;
+    }
     if (scriptPlaying) {
       clearCornerDiceChoreography();
       setScriptPlaying(false);
@@ -1314,13 +1338,14 @@ function AppInner() {
       URL.revokeObjectURL(masterAudioUrlRef.current);
       masterAudioUrlRef.current = null;
     }
+    isStartingRef.current = false;
+    soundRef.current?.clearVoiceover();
     if (!file) {
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
         masterAudioRef.current.removeAttribute('src');
         masterAudioRef.current.load();
       }
-      soundRef.current?.clearVoiceover();
       setVoiceoverFileName(null);
       return;
     }
@@ -1329,11 +1354,12 @@ function AppInner() {
       const objUrl = URL.createObjectURL(file);
       masterAudioUrlRef.current = objUrl;
       if (masterAudioRef.current) {
+        masterAudioRef.current.pause();
         masterAudioRef.current.src = objUrl;
+        masterAudioRef.current.currentTime = 0;
         masterAudioRef.current.load();
       }
-      const loadedName = await soundRef.current?.loadVoiceoverFile(file);
-      setVoiceoverFileName(loadedName ?? file.name);
+      setVoiceoverFileName(file.name);
     } catch {
       setVoiceoverFileName(null);
     }
@@ -1353,11 +1379,18 @@ function AppInner() {
         stopVideoRecording();
       }
 
+      // Cleanly pause & reset single <audio> element before requesting capture
+      isStartingRef.current = false;
+      soundRef.current?.stopVoiceover();
+      if (masterAudioRef.current) {
+        masterAudioRef.current.pause();
+        masterAudioRef.current.currentTime = 0;
+      }
+
       try {
-        const audioStream = soundRef.current?.getRecordingAudioStream() ?? null;
-        // FIRST await getDisplayMedia (inside user gesture) and verify MediaRecorder.state === 'recording'
+        // FIRST await getDisplayMedia (inside user gesture); pass null so ONLY displayStream tracks are recorded
         const recorder = await CanvasVideoRecorder.start(
-          audioStream,
+          null,
           {
             episodeTitle: episode.episodeTitle,
             recordTarget: target,
@@ -1383,7 +1416,6 @@ function AppInner() {
           target === 'script' ? 'record_script' : 'record_era',
           recorder.getStartPerfMs(),
         );
-        soundRef.current?.startVoiceover();
 
         if (target === 'script') {
           setMovieMode(false);

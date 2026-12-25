@@ -181,18 +181,14 @@ export class CanvasVideoRecorder {
 
   constructor(
     displayStream: MediaStream,
-    audioStream: MediaStream | null,
+    _audioStream: MediaStream | null,
     metadata: VideoRecorderMetadata,
     onStreamEnded?: () => void,
   ) {
     this.displayStream = displayStream;
-    const tracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
-    const displayAudioTracks = displayStream.getAudioTracks();
-    if (displayAudioTracks.length > 0) {
-      displayAudioTracks.forEach((t) => tracks.push(t));
-    } else if (audioStream) {
-      audioStream.getAudioTracks().forEach((t) => tracks.push(t));
-    }
+    // Strictly use ONLY the tracks returned by getDisplayMedia — never attach a second audio track
+    const tracks: MediaStreamTrack[] = [...displayStream.getTracks()];
+    void _audioStream;
 
     const hasAudioTracks = tracks.some((t) => t.kind === 'audio');
     const primaryVideoTrack = displayStream.getVideoTracks()[0];
