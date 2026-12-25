@@ -71,6 +71,7 @@ interface TopBarProps {
   worldStyleMode: WorldStyleMode;
   isMuted: boolean;
   sfxEnabled: boolean;
+  sfxGain?: number;
   cleanRecordMode: boolean;
   isRecordingVideo: boolean;
   recordingTarget: 'era' | 'script' | null;
@@ -90,6 +91,7 @@ interface TopBarProps {
   onSelectWorldStyleMode: (mode: WorldStyleMode) => void;
   onToggleMute: () => void;
   onToggleSfx: () => void;
+  onChangeSfxGain?: (gain: number) => void;
   onToggleCleanRecord: () => void;
   onStartRecordVideo: (target: 'era' | 'script') => void;
   onStopRecordVideo: () => void;
@@ -126,6 +128,7 @@ export function TopBar({
   worldStyleMode,
   isMuted,
   sfxEnabled,
+  sfxGain = 0.18,
   cleanRecordMode,
   isRecordingVideo,
   recordingTarget,
@@ -145,6 +148,7 @@ export function TopBar({
   onSelectWorldStyleMode,
   onToggleMute,
   onToggleSfx,
+  onChangeSfxGain,
   onToggleCleanRecord,
   onStartRecordVideo,
   onStopRecordVideo,
@@ -725,6 +729,22 @@ export function TopBar({
                     {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                     <span>{isMuted ? 'Muted' : 'Audio On'}</span>
                   </button>
+                  <label className="col-span-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-700/70 bg-[#141c2e] text-[11px] font-medium text-slate-300">
+                    <span className="shrink-0 text-slate-400">SFX Gain</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.4}
+                      step={0.01}
+                      value={sfxGain}
+                      disabled={!sfxEnabled}
+                      onChange={(e) => onChangeSfxGain?.(Number(e.target.value))}
+                      className="flex-1 h-1.5 accent-emerald-400 cursor-pointer disabled:opacity-40"
+                    />
+                    <span className="w-8 text-right font-mono tabular-nums text-[10px] text-emerald-300">
+                      {sfxGain.toFixed(2)}
+                    </span>
+                  </label>
                   <button
                     type="button"
                     onClick={() => {

@@ -10,6 +10,11 @@
  */
 
 export type UiSfxKind =
+  | 'click'
+  | 'swap'
+  | 'push'
+  | 'wash'
+  | 'highlight_sweep'
   | 'stamp'
   | 'calendar_flip'
   | 'chat_in'
@@ -22,10 +27,16 @@ export type UiSfxKind =
   | 'mouse_click'
   | 'paper_rustle';
 
-const SFX_MASTER_LEVEL = 0.22;
+export const DEFAULT_UI_SFX_GAIN = 0.18;
+const MAX_UI_SFX_GAIN = 0.4;
 const MAX_CONCURRENT_VOICES = 5;
 
 const MIN_INTERVAL_MS: Record<UiSfxKind, number> = {
+  click: 55,
+  swap: 90,
+  push: 120,
+  wash: 260,
+  highlight_sweep: 180,
   stamp: 140,
   calendar_flip: 140,
   chat_in: 120,
@@ -45,6 +56,7 @@ let narrationGain: GainNode | null = null;
 let sfxMasterGain: GainNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let sfxMuted = false;
+let sfxMasterLevel = DEFAULT_UI_SFX_GAIN;
 let activeVoices = 0;
 
 const connectedAudioElements = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>();
@@ -87,7 +99,7 @@ function ensureAudioGraph(): {
       narrationGain.gain.value = 1.0;
 
       sfxMasterGain = sharedCtx.createGain();
-      sfxMasterGain.gain.value = sfxMuted ? 0 : SFX_MASTER_LEVEL;
+      sfxMasterGain.gain.value = sfxMuted ? 0 : sfxMasterLevel;
 
       if (typeof sharedCtx.createMediaStreamDestination === 'function') {
         mediaStreamDest = sharedCtx.createMediaStreamDestination();
@@ -163,10 +175,29 @@ export function getMixedRecordingAudioStream(): MediaStream | null {
   return graph?.streamDest?.stream ?? null;
 }
 
+export function setUiSfxGain(gain: number): void {
+  const clamped = Number.isFinite(gain)
+    ? Math.max(0, Math.min(MAX_UI_SFX_GAIN, gain))
+    : DEFAULT_UI_SFX_GAIN;
+  sfxMasterLevel = clamped;
+  if (sfxMasterGain && sharedCtx) {
+    const target = sfxMuted ? 0 : sfxMasterLevel;
+    try {
+      sfxMasterGain.gain.setTargetAtTime(target, sharedCtx.currentTime, 0.015);
+    } catch {
+      sfxMasterGain.gain.value = target;
+    }
+  }
+}
+
+export function getUiSfxGain(): number {
+  return sfxMasterLevel;
+}
+
 export function setUiSfxMuted(muted: boolean): void {
   sfxMuted = muted;
   if (sfxMasterGain && sharedCtx) {
-    const target = muted ? 0 : SFX_MASTER_LEVEL;
+    const target = muted ? 0 : sfxMasterLevel;
     try {
       sfxMasterGain.gain.setTargetAtTime(target, sharedCtx.currentTime, 0.015);
     } catch {
@@ -218,6 +249,113 @@ export function playUiSfx(kind: UiSfxKind): void {
 
   try {
     switch (kind) {
+      case 'click': {
+        // 12–25ms crisp micro-click on tab switches, pin pops, corner badges
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1480, now);
+        osc.frequency.exponentialRampToValueAtTime(460, now + 0.018);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.32, now + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+        osc.connect(g);
+        g.connect(sfxGain);
+        acquireVoice(osc, 32);
+        osc.start(now);
+        osc.stop(now + 0.024);
+        break;
+      }
+
+      case 'swap': {
+        // 60–110ms soft filtered flick on office/speaker/era/card swaps
+        if (noiseBuffer) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1150, now);
+          bp.frequency.exponentialRampToValueAtTime(520, now + 0.085);
+          bp.Q.value = 1.6;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.28, now + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(sfxGain);
+          acquireVoice(src, 105);
+          src.start(now, Math.random() * 0.4, 0.1);
+        }
+        break;
+      }
+
+      case 'push': {
+        // 90–140ms damped low-mid slide/thump on card entries
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(72, now + 0.115);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.36, now + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+        osc.connect(g);
+        g.connect(sfxGain);
+        acquireVoice(osc, 135);
+        osc.start(now);
+        osc.stop(now + 0.13);
+        break;
+      }
+
+      case 'wash': {
+        // 220–380ms airy bandpass swell on camera zooms/pans, DeskIntro fade, YearDial wash
+        if (noiseBuffer) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(340, now);
+          bp.frequency.exponentialRampToValueAtTime(980, now + 0.18);
+          bp.frequency.exponentialRampToValueAtTime(420, now + 0.32);
+          bp.Q.value = 0.9;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.24, now + 0.12);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(sfxGain);
+          acquireVoice(src, 355);
+          src.start(now, Math.random() * 0.3, 0.35);
+        }
+        break;
+      }
+
+      case 'highlight_sweep': {
+        // Soft brushed marker swoosh on DeskIntro highlights
+        if (noiseBuffer) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1600, now);
+          bp.frequency.exponentialRampToValueAtTime(2400, now + 0.08);
+          bp.frequency.exponentialRampToValueAtTime(950, now + 0.16);
+          bp.Q.value = 2.0;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.2, now + 0.025);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(sfxGain);
+          acquireVoice(src, 185);
+          src.start(now, Math.random() * 0.4, 0.18);
+        }
+        break;
+      }
+
       case 'stamp': {
         // Short low thud
         const osc = ctx.createOscillator();

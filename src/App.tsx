@@ -45,12 +45,14 @@ import { SharedWorldInspection } from './three/SharedWorldStage';
 import { computeGroundInfraTier } from './three/StreetWorld';
 import { SoundEngine } from './audio/SoundEngine';
 import {
+  DEFAULT_UI_SFX_GAIN,
   connectMasterAudioElement,
   getMixedRecordingAudioStream,
   playMapArrowLaunch,
   playMapCrisisPing,
   playUiSfx,
   resumeUiAudioContext,
+  setUiSfxGain,
   setUiSfxMuted,
 } from './audio/uiSfx';
 import {
@@ -159,6 +161,7 @@ function AppInner() {
   const [overlay, setOverlay] = useState<OverlayType>('none');
   const [isMuted, setIsMuted] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [sfxGain, setSfxGain] = useState<number>(DEFAULT_UI_SFX_GAIN);
   const [cleanRecordMode, setCleanRecordMode] = useState(false);
   const [showMemo, setShowMemo] = useState(false);
   const [isEraLock, setIsEraLock] = useState(false);
@@ -386,6 +389,10 @@ function AppInner() {
   useEffect(() => {
     soundRef.current?.setSfxEnabled(sfxEnabled);
   }, [sfxEnabled]);
+
+  useEffect(() => {
+    setUiSfxGain(sfxGain);
+  }, [sfxGain]);
 
   const initialEpisodeRef = useRef<EpisodeData>(episode);
   const stageMountedRef = useRef<boolean>(false);
@@ -913,6 +920,9 @@ function AppInner() {
         if (sfxReady) {
           if (shot.yearDial) {
             playUiSfx('dial_wipe');
+            playUiSfx('wash');
+          } else if (shot.deskIntro?.enabled) {
+            playUiSfx('wash');
           } else if (
             (shot.flipCalendar || shot.headlineCard) &&
             !shot.dataSlide &&
@@ -920,6 +930,26 @@ function AppInner() {
             !shot.cutawayPlate
           ) {
             playUiSfx('calendar_flip');
+          }
+          if (
+            shot.mode === 'offices' ||
+            shot.mode === 'lineup' ||
+            (shot.speaker && shot.speaker !== 'narrator')
+          ) {
+            playUiSfx('swap');
+          }
+          if (
+            shot.paperCard ||
+            shot.dataSlide ||
+            shot.scoreboard ||
+            shot.splitCompare ||
+            shot.cutawayPlate ||
+            shot.forkCue
+          ) {
+            playUiSfx('push');
+          }
+          if (shot.odometer || shot.arcGauge || shot.callout || shot.floatingCallout) {
+            playUiSfx('click');
           }
           if (
             shot.chatBubble &&
@@ -944,8 +974,10 @@ function AppInner() {
               (ev) => ev.kind === 'pulse_ring' || ev.kind === 'region_highlight',
             );
             const hasArrow = shot.mapEvent.events.some((ev) => ev.kind === 'arrow_arc');
+            const hasPin = shot.mapEvent.events.some((ev) => ev.kind === 'pin_pop');
             if (hasPing) playMapCrisisPing();
             if (hasArrow) playMapArrowLaunch();
+            if (hasPin) playUiSfx('click');
           }
         }
         if (shot.hudMode) {
@@ -1320,6 +1352,8 @@ function AppInner() {
         lastTriggeredShotIdxRef.current = activeIdx;
         lastTextVisible = !(activeWin.textIn > activeWin.tStart + 0.05);
         lastEraLock = false;
+        lastSubtitle = null;
+        setScriptCaption(null);
         setIsEraLock(false);
         setScriptIndex(activeIdx);
         const allowShotSfx =
@@ -1424,6 +1458,18 @@ function AppInner() {
           if (prog >= 0.81 && (ds.stepMask & 64) === 0) {
             ds.stepMask |= 64;
             playUiSfx('stamp');
+          }
+          if (prog >= 0.3 && (ds.stepMask & 128) === 0) {
+            ds.stepMask |= 128;
+            playUiSfx('highlight_sweep');
+          }
+          if (prog >= 0.47 && (ds.stepMask & 256) === 0) {
+            ds.stepMask |= 256;
+            playUiSfx('highlight_sweep');
+          }
+          if (prog >= 0.64 && (ds.stepMask & 512) === 0) {
+            ds.stepMask |= 512;
+            playUiSfx('highlight_sweep');
           }
           if (
             (prog >= 0.265 && prog <= 0.31) ||
@@ -2568,6 +2614,7 @@ function AppInner() {
           worldStyleMode={worldStyleMode}
           isMuted={isMuted}
           sfxEnabled={sfxEnabled}
+          sfxGain={sfxGain}
           cleanRecordMode={cleanRecordMode}
           isRecordingVideo={recordingTarget !== null}
           recordingTarget={recordingTarget}
@@ -2587,6 +2634,7 @@ function AppInner() {
           onSelectWorldStyleMode={setWorldStyleMode}
           onToggleMute={() => setIsMuted((m) => !m)}
           onToggleSfx={() => setSfxEnabled((s) => !s)}
+          onChangeSfxGain={setSfxGain}
           onToggleCleanRecord={() => setCleanRecordMode((prev) => !prev)}
           onStartRecordVideo={handleStartRecordVideo}
           onStopRecordVideo={handleStopRecordVideo}
