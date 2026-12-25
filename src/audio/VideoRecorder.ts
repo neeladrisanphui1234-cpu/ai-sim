@@ -176,6 +176,22 @@ export class CanvasVideoRecorder {
       }
     }
 
+    // Strictly require tab audio track — never record silently without voice + SFX
+    if (displayStream.getAudioTracks().length === 0) {
+      displayStream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore track stop failure
+        }
+      });
+      const err = new Error(
+        'No tab audio detected — select This Tab and turn Also share tab audio ON.',
+      );
+      err.name = 'NoTabAudioError';
+      throw err;
+    }
+
     return new CanvasVideoRecorder(displayStream, audioStream, metadata, onStreamEnded);
   }
 

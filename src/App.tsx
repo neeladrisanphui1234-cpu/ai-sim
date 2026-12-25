@@ -713,7 +713,7 @@ function AppInner() {
           setFocus('all');
         }
 
-        if (shot.mode === 'families') {
+        if (shot.mode === 'families' || shot.familyId) {
           clearCornerDiceChoreography();
           setActiveChart(null);
           setOverlay('families');
@@ -2052,7 +2052,7 @@ function AppInner() {
           <div
             role="region"
             aria-label={`Cutscene: ${activeCutscene.label ?? activeCutscene.sceneType}`}
-            className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-25 w-[min(600px,92vw)] fork-card-enter"
+            className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-35 w-[min(600px,92vw)] fork-card-enter"
           >
             <div className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-700/80 bg-[#090f1d]/90 backdrop-blur-[2px] p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
               {/* Thin shot progress bar synced to audio.currentTime */}
@@ -2581,7 +2581,7 @@ function AppInner() {
         />
       )}
 
-      {overlay === 'families' && (
+      {overlay === 'families' && (!scriptPlaying || shotTextVisible) && (
         <FamiliesOverlay
           models={episode.models}
           eras={episode.eras}

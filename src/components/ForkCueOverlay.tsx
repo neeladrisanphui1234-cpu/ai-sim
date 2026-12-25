@@ -85,7 +85,7 @@ export function ForkCueOverlay({ cueId, progress, onClose }: ForkCueOverlayProps
     <div
       role="region"
       aria-label={`Historical Pivot: ${meta.title}`}
-      className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-25 w-[min(580px,92vw)]"
+      className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-35 w-[min(580px,92vw)]"
     >
       <div
         key={cueId}
