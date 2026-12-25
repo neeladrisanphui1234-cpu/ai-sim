@@ -16,15 +16,15 @@ export function createAtmosphereDome(
       ? new THREE.Color(0x0c1428)
       : preset === 'tactical'
         ? new THREE.Color(0x070d19)
-        : new THREE.Color(0x080d1a);
+        : new THREE.Color(0x050914);
   const calmHorizon =
     preset === 'dusk'
       ? new THREE.Color(0xc26d3a)
       : preset === 'tactical'
         ? new THREE.Color(0x16243d)
-        : new THREE.Color(0x1d2336);
-  const crisisHorizon = new THREE.Color(0x5b1822);
-  const crisisTop = new THREE.Color(0x100b14);
+        : new THREE.Color(0x101c33);
+  const crisisHorizon = new THREE.Color(0x4a1420);
+  const crisisTop = new THREE.Color(0x0d0912);
 
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -57,17 +57,24 @@ export function createAtmosphereDome(
 
       void main() {
         float h = clamp(vWorldDir.y * 0.5 + 0.5, 0.0, 1.0);
-        float horizonBand = smoothstep(0.32, 0.55, h) * (1.0 - smoothstep(0.55, 0.85, h));
-        float drift = sin(vWorldDir.x * 4.0 + uTime * 0.14) * 0.025 + cos(vWorldDir.z * 3.5 - uTime * 0.1) * 0.02;
+        float horizonBand = smoothstep(0.36, 0.53, h) * (1.0 - smoothstep(0.54, 0.84, h));
+        float radialCenter = smoothstep(-0.25, 0.92, -vWorldDir.z) * (1.0 - abs(vWorldDir.x) * 0.45);
+        float drift = sin(vWorldDir.x * 3.5 + uTime * 0.12) * 0.018 + cos(vWorldDir.z * 3.0 - uTime * 0.08) * 0.015;
 
         vec3 topCol = mix(uCrisisTop, uCalmTop, uCalmStrength);
         vec3 horCol = mix(uCrisisHorizon, uCalmHorizon, uCalmStrength);
 
-        float skyMix = smoothstep(0.46 + drift, 0.88, h);
+        float skyMix = smoothstep(0.47 + drift, 0.86, h);
         vec3 col = mix(horCol, topCol, skyMix);
-        // Subtle warm or crimson atmospheric rim glow along the horizon
-        vec3 rimTint = mix(vec3(0.85, 0.2, 0.18), vec3(0.28, 0.45, 0.72), uCalmStrength);
-        col += rimTint * horizonBand * 0.18;
+
+        // Deep navy-slate radial horizon glow behind the diorama set
+        vec3 rimTint = mix(vec3(0.72, 0.18, 0.2), vec3(0.18, 0.34, 0.62), uCalmStrength);
+        col += rimTint * horizonBand * (0.14 + 0.22 * clamp(radialCenter, 0.0, 1.0));
+
+        // Smoothly ground below-horizon hemisphere into tabletop fog tone
+        float belowFade = 1.0 - smoothstep(0.36, 0.50, h);
+        vec3 floorBase = mix(vec3(0.08, 0.04, 0.06), vec3(0.028, 0.043, 0.082), uCalmStrength);
+        col = mix(col, floorBase, belowFade);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -148,9 +155,51 @@ export function drawDynamicCalloutPill(
   accentColor: string,
   isCrisis: boolean,
   subLabel?: string,
+  options?: { compact?: boolean },
 ): number {
   const ctx = canvas.getContext('2d')!;
   const h = canvas.height;
+  const compact = Boolean(options?.compact);
+
+  if (compact) {
+    ctx.font = '700 26px "JetBrains Mono", monospace';
+    const measuredW = ctx.measureText(text).width;
+    const targetW = Math.min(440, Math.max(196, Math.ceil(measuredW + 58)));
+    if (canvas.width !== targetW) {
+      canvas.width = targetW;
+    }
+    const w = canvas.width;
+    ctx.clearRect(0, 0, w, h);
+
+    const bg = isCrisis ? 'rgba(45, 10, 16, 0.86)' : 'rgba(8, 13, 25, 0.84)';
+    const border = isCrisis ? '#ef4444' : accentColor;
+
+    const padX = 5;
+    const padY = 8;
+    const r = (h - padY * 2) / 2;
+    ctx.beginPath();
+    ctx.roundRect(padX, padY, w - padX * 2, h - padY * 2, r);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+
+    // Subtle crisp 1px dot indicator on left
+    ctx.fillStyle = border;
+    ctx.beginPath();
+    ctx.arc(padX + 20, h / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isCrisis ? '#fecaca' : '#f1f5f9';
+    ctx.font = '700 25px "JetBrains Mono", monospace';
+    ctx.fillText(text, padX + 34, h / 2 + 1, w - (padX + 50));
+
+    return w / h;
+  }
+
   ctx.font = '700 28px "JetBrains Mono", monospace';
   const mainWidth = ctx.measureText(text).width;
   let subWidth = 0;

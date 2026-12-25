@@ -313,6 +313,7 @@ export interface StoryShot {
   caption?: string;
   headline?: string;
   sub?: string;
+  borderEvent?: string;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -608,6 +609,11 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     }
   }
 
+  const rawBorderEvent =
+    typeof obj.borderEvent === 'string' && obj.borderEvent.trim()
+      ? obj.borderEvent.trim().toLowerCase()
+      : undefined;
+
   return {
     eraIndex,
     mode,
@@ -634,6 +640,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(caption ? { caption } : {}),
     ...(rawHeadline ? { headline: rawHeadline } : {}),
     ...(rawSub ? { sub: rawSub } : {}),
+    ...(rawBorderEvent ? { borderEvent: rawBorderEvent } : {}),
   };
 }
 

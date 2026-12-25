@@ -133,6 +133,12 @@ function AppInner() {
   const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
   const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
   const [activeCutscene, setActiveCutscene] = useState<StoryCutsceneSpec | null>(null);
+  const [coldOpenShotMeta, setColdOpenShotMeta] = useState<{
+    headline?: string;
+    sub?: string;
+    borderEvent?: string;
+    eraLabel?: string;
+  } | null>(null);
   const [shotTextVisible, setShotTextVisible] = useState(true);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
@@ -714,6 +720,17 @@ function AppInner() {
           setFocus('all');
         }
 
+        const isRewind = shot.borderEvent === 'rewind';
+        if (shot.mode !== 'coldOpen') {
+          stageRef.current?.clearColdOpenCamera();
+          setColdOpenShotMeta(null);
+        }
+        if (isRewind) {
+          stageRef.current?.triggerHorizonRewind(shot.durationMs);
+        } else {
+          stageRef.current?.clearHorizonRewind();
+        }
+
         if (shot.mode === 'families' || shot.familyId) {
           clearCornerDiceChoreography();
           setActiveChart(null);
@@ -727,8 +744,26 @@ function AppInner() {
         } else if (shot.mode === 'coldOpen') {
           clearCornerDiceChoreography();
           setActiveChart(null);
+          setStageMode('map');
+          const stampFocus = isRewind ? 'all' : activeFocus;
+          if (isRewind) {
+            setFocus('all');
+          }
+          setColdOpenShotMeta({
+            headline:
+              shot.headline ||
+              (shot.caption && !shot.subtitle ? shot.caption : undefined),
+            sub: shot.sub,
+            borderEvent: shot.borderEvent,
+            eraLabel,
+          });
           setOverlay('coldOpen');
-          soundRef.current?.playDramaticBoom(0.75);
+          stageRef.current?.triggerColdOpenCamera(rawShot.cam, stampFocus, isRewind);
+          if (isRewind) {
+            soundRef.current?.playEraFlip();
+          } else {
+            soundRef.current?.playDramaticBoom(0.75);
+          }
         } else if (shot.mode === 'rawQuote') {
           clearCornerDiceChoreography();
           setActiveChart(null);
@@ -808,6 +843,9 @@ function AppInner() {
   useEffect(() => {
     if (!scriptPlaying) {
       setActiveSpotlightMetric(null);
+      setColdOpenShotMeta(null);
+      stageRef.current?.clearColdOpenCamera();
+      stageRef.current?.clearHorizonRewind();
       setEraProgress(1);
       stageRef.current?.setEraProgress(1);
       const audioEl = masterAudioRef.current;
@@ -885,6 +923,9 @@ function AppInner() {
         isStartingRef.current = false;
         lastTriggeredShotIdxRef.current = -1;
         clearCornerDiceChoreography();
+        setColdOpenShotMeta(null);
+        stageRef.current?.clearColdOpenCamera();
+        stageRef.current?.clearHorizonRewind();
         setEraProgress(1);
         stageRef.current?.setEraProgress(1);
         setActiveSpotlightMetric(null);
@@ -2572,10 +2613,15 @@ function AppInner() {
         />
       )}
 
-      {overlay === 'coldOpen' && (
+      {overlay === 'coldOpen' && (!scriptPlaying || shotTextVisible) && (
         <ColdOpenOverlay
           episodeTitle={episode.episodeTitle}
           coldOpen={episode.coldOpen}
+          isScriptMode={scriptPlaying}
+          shotHeadline={coldOpenShotMeta?.headline}
+          shotSub={coldOpenShotMeta?.sub}
+          eraLabel={coldOpenShotMeta?.eraLabel ?? currentEraLabel}
+          borderEvent={coldOpenShotMeta?.borderEvent}
           onRewindAndPlay={handleRewindAndPlay}
           onClose={() => setOverlay('none')}
         />

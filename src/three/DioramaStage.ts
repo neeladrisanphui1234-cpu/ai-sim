@@ -113,6 +113,8 @@ interface SlabController {
   calloutSprite: THREE.Sprite;
   calloutCanvas: HTMLCanvasElement;
   calloutTex: THREE.CanvasTexture;
+  calloutBaseW: number;
+  calloutBaseH: number;
   // Weather & Spotlight Dimming
   slabLight: THREE.PointLight;
   boomLight: THREE.PointLight;
@@ -194,7 +196,7 @@ function formatCalloutLabel(era: EraEntry): string {
     else if (lower.includes('sez') || lower.includes('enclave')) raw = 'SEZ ENCLAVES';
     else raw = era.decision.toUpperCase();
   }
-  return raw.length > 22 ? `${raw.slice(0, 21).trimEnd()}…` : raw;
+  return raw.length > 18 ? `${raw.slice(0, 17).trimEnd()}…` : raw;
 }
 
 function createInfiniteStudioTexture(maxAniso: number): THREE.CanvasTexture {
@@ -203,11 +205,11 @@ function createInfiniteStudioTexture(maxAniso: number): THREE.CanvasTexture {
   canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  // Rich dark-navy/obsidian matte studio gradient (zero grey glare)
+  // Deep navy-slate matte studio gradient (zero grey glare)
   const grad = ctx.createRadialGradient(512, 512, 30, 512, 512, 512);
-  grad.addColorStop(0, '#101522');
-  grad.addColorStop(0.45, '#0b0f1b');
-  grad.addColorStop(1, '#070a13');
+  grad.addColorStop(0, '#10192e');
+  grad.addColorStop(0.45, '#0b1121');
+  grad.addColorStop(1, '#070b15');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
 
@@ -680,20 +682,35 @@ export class DioramaStage {
   private spotlightOverride: string | null = null;
   private currentEraLabel = WEST_BENGAL_REGION.geo.sceneLabels.firstEraFallback;
   private userControlling = false;
-  // 3D Horizon Rainbow Arch (anchored behind all slabs in Z depth)
+  // 3D Horizon Timeline Arch (1947–2026 anchored cleanly behind slabs)
   private horizonArchGroup: THREE.Group | null = null;
   private horizonProgressArc: THREE.Mesh | null = null;
   private horizonProgressMat: THREE.MeshStandardMaterial | null = null;
   private horizonProgressTotalIndices = 0;
   private horizonBead: THREE.Mesh | null = null;
   private horizonBeadMat: THREE.MeshStandardMaterial | null = null;
+  private horizonBeadHalo: THREE.Sprite | null = null;
+  private horizonBeadRing: THREE.Mesh | null = null;
+  private horizonPlayheadT = 0;
+  private horizonArchEraCount = 8;
   private horizonTickMats: THREE.MeshStandardMaterial[] = [];
-  private horizonYearPlanes: Array<{
+  private horizonEraPillPlanes: Array<{
     canvas: HTMLCanvasElement;
     tex: THREE.CanvasTexture;
     mat: THREE.MeshBasicMaterial;
+    mesh: THREE.Mesh;
+    lastKey: string;
   }> = [];
-  private horizonYearLabelCache = '';
+  private knownEraLabels: string[] = [
+    '1947–1956',
+    '1957–1966',
+    '1967–1971',
+    '1972–1981',
+    '1982–1991',
+    '1992–2001',
+    '2002–2013',
+    '2014–2026',
+  ];
   // Reusable vectors for zero-allocation callout collision resolver
   private _calloutProj = new THREE.Vector3();
   private _calloutEdge = new THREE.Vector3();
@@ -707,6 +724,15 @@ export class DioramaStage {
   private camPosTarget = new THREE.Vector3(0, 7.6, 13.8);
   private camTargetTarget = new THREE.Vector3(0.22, 0.25, 0.05);
   private camTransitionT = 1;
+  private camTransitionDuration = 1.1;
+  private coldOpenActive = false;
+  private coldOpenCamFocus: CameraFocus | null = null;
+  private coldOpenPushZSpeed = 0;
+  private coldOpenPushYSpeed = 0;
+  private horizonRewindActive = false;
+  private horizonRewindStartT = 0;
+  private horizonRewindElapsed = 0;
+  private horizonRewindDuration = 1.6;
 
   private raycaster = new THREE.Raycaster();
   private pointerDownPos = new THREE.Vector2();
@@ -738,11 +764,11 @@ export class DioramaStage {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.15;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setClearColor(0x090d16, 1);
+    this.renderer.setClearColor(0x070b15, 1);
 
     const rect = container.getBoundingClientRect();
     const width = Math.max(rect.width || container.clientWidth || 1280, 320);
@@ -754,8 +780,8 @@ export class DioramaStage {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x090d16);
-    this.scene.fog = new THREE.FogExp2(0x090d16, 0.02);
+    this.scene.background = new THREE.Color(0x070b15);
+    this.scene.fog = new THREE.FogExp2(0x070b15, 0.014);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmremEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -806,34 +832,35 @@ export class DioramaStage {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1c1917, 0.65);
+    // Cool sky / deep navy-slate ground studio fill
+    const hemi = new THREE.HemisphereLight(0xc7dfff, 0x0f172a, 0.72);
     this.scene.add(hemi);
 
-    // Warm cream key light (#ffedd5)
-    const key = new THREE.DirectionalLight(0xffedd5, 2.35);
+    // Warm cream key light (#ffedd5) with crisp subtle soft shadows across all 4 slabs
+    const key = new THREE.DirectionalLight(0xffedd5, 2.45);
     key.position.set(10, 17, 11);
     key.castShadow = !this.isSoftwareGl;
     key.shadow.mapSize.width = 2048;
     key.shadow.mapSize.height = 2048;
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 48;
-    key.shadow.camera.left = -19.5;
-    key.shadow.camera.right = 19.5;
-    key.shadow.camera.top = 11.5;
-    key.shadow.camera.bottom = -11.5;
-    key.shadow.bias = -0.0004;
+    key.shadow.camera.left = -16.5;
+    key.shadow.camera.right = 16.5;
+    key.shadow.camera.top = 10.5;
+    key.shadow.camera.bottom = -10.5;
+    key.shadow.bias = -0.0003;
     key.shadow.normalBias = 0.02;
-    key.shadow.radius = 3.5;
+    key.shadow.radius = 4.0;
     this.scene.add(key);
 
     // Crisp cool rim light (#60a5fa), shifts warm-red during stability crisis
-    const rim = new THREE.DirectionalLight(0x60a5fa, 1.25);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 1.35);
     rim.position.set(-12, 9, -14);
     this.rimLight = rim;
     this.scene.add(rim);
 
-    // Subtle warm fill
-    const fill = new THREE.DirectionalLight(0xfef3c7, 0.35);
+    // Subtle warm bounce fill
+    const fill = new THREE.DirectionalLight(0xfef3c7, 0.34);
     fill.position.set(-9, 6, 9);
     this.scene.add(fill);
   }
@@ -920,50 +947,135 @@ export class DioramaStage {
     this.scene.add(floor);
   }
 
-  private drawHorizonYearPlane(canvas: HTMLCanvasElement, text: string, highlight = false): void {
+  private drawHorizonTickPill(
+    canvas: HTMLCanvasElement,
+    text: string,
+    state: 'past' | 'active' | 'future',
+  ): void {
     const ctx = canvas.getContext('2d')!;
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = highlight ? 'rgba(253, 230, 138, 0.92)' : 'rgba(203, 213, 225, 0.78)';
-    ctx.font = '700 44px "JetBrains Mono", monospace';
+    if (!text) return;
+
+    const bg =
+      state === 'active'
+        ? 'rgba(24, 18, 8, 0.94)'
+        : state === 'past'
+          ? 'rgba(10, 17, 32, 0.9)'
+          : 'rgba(8, 13, 25, 0.78)';
+    const border =
+      state === 'active'
+        ? '#fbbf24'
+        : state === 'past'
+          ? 'rgba(148, 163, 184, 0.58)'
+          : 'rgba(71, 85, 105, 0.45)';
+    const fg =
+      state === 'active' ? '#fef08a' : state === 'past' ? '#f1f5f9' : '#94a3b8';
+
+    ctx.beginPath();
+    ctx.roundRect(4, 4, w - 8, h - 8, (h - 8) / 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = state === 'active' ? 2.5 : 1.5;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.font = `${state === 'active' ? '700' : '600'} 25px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2);
+    ctx.fillText(text, w / 2, h / 2 + 1, w - 18);
   }
 
-  private updateHorizonYearLabels(): void {
-    const label = this.currentEraLabel || '';
-    if (label === this.horizonYearLabelCache || this.horizonYearPlanes.length < 3) return;
-    this.horizonYearLabelCache = label;
+  private getHorizonTickLabels(): string[] {
+    const n = Math.max(2, this.currentModels[0]?.eras.length || 8);
+    const defaultTicks = ['1947', '1957', '1967', '1972', '1982', '1992', '2002', '2026'];
+    const labels: string[] = [];
+    for (let idx = 0; idx < n; idx++) {
+      const raw = this.knownEraLabels[idx] || '';
+      const clean = raw.replace(/·.*$/, '').trim();
+      const years = clean.match(/\d{4}/g);
+      if (years && years.length > 0) {
+        labels.push(idx === n - 1 ? years[years.length - 1] : years[0]);
+      } else if (n === defaultTicks.length) {
+        labels.push(defaultTicks[idx]);
+      } else {
+        labels.push(`E${idx + 1}`);
+      }
+    }
+    return labels;
+  }
 
-    const parts = label.split(/[–-]/).map((s) => s.trim()).filter(Boolean);
-    const startStr = parts[0] || label;
-    const endStr = parts[1] || '';
-    const startNum = Number.parseInt(startStr, 10);
-    const endNum = Number.parseInt(endStr, 10);
-    const midStr =
-      Number.isFinite(startNum) && Number.isFinite(endNum)
-        ? String(Math.round((startNum + endNum) / 2))
-        : '';
-
-    const values = [startStr, midStr, endStr];
-    this.horizonYearPlanes.forEach((plane, idx) => {
-      this.drawHorizonYearPlane(plane.canvas, values[idx] ?? '', idx === 2);
+  private updateHorizonYearLabels(overrideActiveIdx?: number): void {
+    const labels = this.getHorizonTickLabels();
+    if (this.horizonEraPillPlanes.length !== labels.length) {
+      this.rebuildHorizonArch();
+      return;
+    }
+    const highlightedIdx =
+      typeof overrideActiveIdx === 'number' ? overrideActiveIdx : this.streetEraIndex;
+    for (let i = 0; i < this.horizonEraPillPlanes.length; i++) {
+      const plane = this.horizonEraPillPlanes[i];
+      const text = labels[i] ?? '';
+      const state: 'past' | 'active' | 'future' =
+        i === highlightedIdx ? 'active' : i < highlightedIdx ? 'past' : 'future';
+      const key = `${text}|${state}`;
+      if (plane.lastKey === key) continue;
+      plane.lastKey = key;
+      this.drawHorizonTickPill(plane.canvas, text, state);
       plane.tex.needsUpdate = true;
+      plane.mesh.scale.setScalar(state === 'active' ? 1.12 : 1.0);
+    }
+  }
+
+  private disposeHorizonArch(): void {
+    if (!this.horizonArchGroup) return;
+    this.scene.remove(this.horizonArchGroup);
+    this.horizonArchGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
+        const renderable = obj as THREE.Mesh | THREE.Line;
+        renderable.geometry?.dispose();
+        if (Array.isArray(renderable.material)) {
+          renderable.material.forEach((m) => m.dispose());
+        } else {
+          renderable.material?.dispose();
+        }
+      } else if ((obj as THREE.Sprite).isSprite) {
+        const spr = obj as THREE.Sprite;
+        (spr.material as THREE.SpriteMaterial).map?.dispose();
+        (spr.material as THREE.SpriteMaterial).dispose();
+      }
     });
+    for (const pill of this.horizonEraPillPlanes) {
+      pill.tex.dispose();
+    }
+    this.horizonArchGroup = null;
+    this.horizonProgressArc = null;
+    this.horizonProgressMat = null;
+    this.horizonBead = null;
+    this.horizonBeadMat = null;
+    this.horizonBeadHalo = null;
+    this.horizonBeadRing = null;
+    this.horizonTickMats = [];
+    this.horizonEraPillPlanes = [];
+  }
+
+  private rebuildHorizonArch(): void {
+    this.disposeHorizonArch();
+    this.buildHorizonArch();
   }
 
   private buildHorizonArch(): void {
     const group = new THREE.Group();
-    const rx = 14.2;
-    const ry = 3.05;
-    // Anchored cleanly to tabletop floor (y = -0.38) behind all 4 slabs so the full rainbow curve & apex fit in frame
-    group.position.set(0, -0.38, -12.6);
+    const rx = 13.6;
+    const ry = 3.15;
+    // Anchored cleanly behind all 4 slabs so the full 1947–2026 curve & ticks fit in 16:9
+    group.position.set(0, -0.34, -10.8);
 
     const buildEllipseCurve = (scaleX: number, scaleY: number) => {
       const pts: THREE.Vector3[] = [];
-      const segs = 96;
+      const segs = 112;
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const a = Math.PI * (1 - t); // PI (left) -> 0 (right)
@@ -972,132 +1084,154 @@ export class DioramaStage {
       return new THREE.CatmullRomCurve3(pts);
     };
 
-    // Subtle structural outer arch track (blends naturally into horizon FogExp2)
-    const trackGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 96, 0.13, 10, false);
+    // Clean thin structural outer arch track
+    const trackGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 112, 0.042, 8, false);
     const trackMat = new THREE.MeshStandardMaterial({
       color: 0x334155,
       emissive: 0x1e293b,
-      emissiveIntensity: 0.3,
-      roughness: 0.62,
-      metalness: 0.55,
-      fog: true,
+      emissiveIntensity: 0.48,
+      roughness: 0.5,
+      metalness: 0.65,
+      fog: false,
     });
     group.add(new THREE.Mesh(trackGeo, trackMat));
 
-    // Delicate inner accent rail
-    const innerGeo = new THREE.TubeGeometry(buildEllipseCurve(0.965, 0.91), 96, 0.032, 6, false);
+    // Delicate inner hairline rail
+    const innerGeo = new THREE.TubeGeometry(buildEllipseCurve(0.968, 0.92), 112, 0.018, 6, false);
     const innerMat = new THREE.MeshStandardMaterial({
       color: 0x64748b,
       emissive: 0x334155,
-      emissiveIntensity: 0.22,
-      roughness: 0.5,
+      emissiveIntensity: 0.3,
+      roughness: 0.45,
       metalness: 0.7,
       transparent: true,
-      opacity: 0.55,
-      fog: true,
+      opacity: 0.5,
+      fog: false,
     });
     group.add(new THREE.Mesh(innerGeo, innerMat));
 
-    // Glowing warm brass/amber progress arc driven smoothly by setDrawRange (0 -> 1 LEFT to RIGHT)
-    const progGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 96, 0.17, 10, false);
+    // Thin crisp glowing progress arc driven via setDrawRange across 1947–2026
+    const progGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 112, 0.062, 8, false);
     const progMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 0.9,
-      roughness: 0.26,
-      metalness: 0.75,
-      fog: true,
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+      metalness: 0.6,
+      fog: false,
     });
     const progMesh = new THREE.Mesh(progGeo, progMat);
     const totalIndices = progGeo.index ? progGeo.index.count : progGeo.attributes.position.count;
     progGeo.setDrawRange(0, 0);
     group.add(progMesh);
 
-    // Base plinth caps grounding both ends of the rainbow arch into the studio floor
-    const baseGeo = new THREE.CylinderGeometry(0.42, 0.58, 0.45, 16);
+    // Compact base anchor collars
+    const baseGeo = new THREE.CylinderGeometry(0.22, 0.32, 0.28, 16);
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
-      roughness: 0.8,
-      metalness: 0.35,
-      fog: true,
+      roughness: 0.65,
+      metalness: 0.45,
+      fog: false,
     });
     const leftBase = new THREE.Mesh(baseGeo, baseMat);
-    leftBase.position.set(-rx, 0.22, 0);
+    leftBase.position.set(-rx, 0.14, 0);
     const rightBase = new THREE.Mesh(baseGeo, baseMat);
-    rightBase.position.set(rx, 0.22, 0);
+    rightBase.position.set(rx, 0.14, 0);
     group.add(leftBase, rightBase);
 
-    // Sweeping brass indicator bead along the arch
-    const beadGeo = new THREE.SphereGeometry(0.29, 16, 16);
+    // Bright glowing playhead dot + halo + ring synced to the active era
+    const beadGeo = new THREE.SphereGeometry(0.16, 16, 16);
     const beadMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
-      metalness: 0.6,
-      fog: true,
+      color: 0xffffff,
+      emissive: 0xfde047,
+      emissiveIntensity: 2.3,
+      roughness: 0.15,
+      metalness: 0.25,
+      fog: false,
     });
     const bead = new THREE.Mesh(beadGeo, beadMat);
-    bead.position.set(-rx, 0, 0);
+    bead.position.set(-rx, 0, 0.02);
     group.add(bead);
 
-    // 17 crisp 3D radial tick bars along the elliptical arch
-    const tickGeo = new THREE.BoxGeometry(0.06, 0.34, 0.08);
-    const majorTickGeo = new THREE.BoxGeometry(0.09, 0.6, 0.1);
+    const beadRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.25, 0.022, 8, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.85,
+        fog: false,
+      }),
+    );
+    beadRing.position.copy(bead.position);
+    group.add(beadRing);
+
+    const haloTex = createParticleSprite();
+    const beadHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: haloTex,
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    beadHalo.scale.set(1.25, 1.25, 1);
+    beadHalo.position.copy(bead.position);
+    group.add(beadHalo);
+
+    // Compact era tick bars & high-contrast year pills across 1947–2026
+    const labels = this.getHorizonTickLabels();
+    this.horizonArchEraCount = Math.max(2, labels.length);
+    const tickGeo = new THREE.BoxGeometry(0.048, 0.28, 0.05);
     const tickMats: THREE.MeshStandardMaterial[] = [];
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16;
+    const pillGeo = new THREE.PlaneGeometry(1.12, 0.36);
+
+    const eraPillPlanes = labels.map((labelText, i) => {
+      const t = i / (this.horizonArchEraCount - 1);
       const a = Math.PI * (1 - t); // PI (left) -> 0 (right)
-      const isMajor = i % 4 === 0;
       const px = Math.cos(a) * rx;
       const py = Math.sin(a) * ry;
-      // Outward normal for ellipse (x/rx^2, y/ry^2)
       const nx = Math.cos(a) / rx;
       const ny = Math.sin(a) / ry;
       const nLen = Math.hypot(nx, ny) || 1;
       const ux = nx / nLen;
       const uy = ny / nLen;
-      const off = isMajor ? 0.5 : 0.36;
 
       const tickMat = new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
         emissive: 0x334155,
-        emissiveIntensity: 0.25,
-        roughness: 0.45,
-        metalness: 0.6,
-        fog: true,
+        emissiveIntensity: 0.35,
+        roughness: 0.4,
+        metalness: 0.65,
+        fog: false,
       });
-      const tick = new THREE.Mesh(isMajor ? majorTickGeo : tickGeo, tickMat);
-      tick.position.set(px + ux * off, py + uy * off, 0);
+      const tick = new THREE.Mesh(tickGeo, tickMat);
+      tick.position.set(px + ux * 0.2, py + uy * 0.2, 0);
       tick.rotation.z = Math.atan2(uy, ux) - Math.PI / 2;
       group.add(tick);
       tickMats.push(tickMat);
-    }
 
-    // 3 small crisp year label planes (start / mid / end) placed cleanly outside the arch tube
-    const yearPlacements: Array<[number, number, number]> = [
-      [-rx - 1.65, 0.95, 0.2],
-      [0, ry + 1.15, 0.2],
-      [rx + 1.65, 0.95, 0.2],
-    ];
-    this.horizonYearPlanes = yearPlacements.map(([px, py, pz]) => {
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 80;
+      canvas.width = 144;
+      canvas.height = 48;
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       const mat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
-        opacity: 0.95,
-        fog: true,
+        opacity: 0.98,
+        fog: false,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.85), mat);
-      mesh.position.set(px, py, pz);
+      const mesh = new THREE.Mesh(pillGeo, mat);
+      const endLiftY = i === 0 || i === this.horizonArchEraCount - 1 ? 0.42 : 0;
+      const pillOff = i === 0 || i === this.horizonArchEraCount - 1 ? 0.68 : 0.58;
+      mesh.position.set(px + ux * pillOff, py + uy * pillOff + endLiftY, 0.08);
       group.add(mesh);
-      this.disposableTextures.push(tex);
-      return { canvas, tex, mat };
+
+      return { canvas, tex, mat, mesh, lastKey: '' };
     });
 
     this.horizonArchGroup = group;
@@ -1106,50 +1240,97 @@ export class DioramaStage {
     this.horizonProgressTotalIndices = totalIndices;
     this.horizonBead = bead;
     this.horizonBeadMat = beadMat;
+    this.horizonBeadHalo = beadHalo;
+    this.horizonBeadRing = beadRing;
     this.horizonTickMats = tickMats;
+    this.horizonEraPillPlanes = eraPillPlanes;
     this.scene.add(group);
     this.updateHorizonYearLabels();
   }
 
-  private updateHorizonArch(elapsed: number): void {
+  private updateHorizonArch(elapsed: number, delta = 0.016): void {
     if (!this.horizonArchGroup || !this.horizonProgressArc || !this.horizonBead) return;
-    // Hide the monumental horizon arch during tight single-slab close-ups
-    const showArch = this.stageMode === 'map' && this.focus === 'all';
+    // Keep horizon arch visible on overview or while rewinding to Turn 0
+    const showArch =
+      this.stageMode === 'map' && (this.focus === 'all' || this.horizonRewindActive);
     this.horizonArchGroup.visible = showArch;
     if (!showArch) return;
 
     this.horizonArchGroup.position.x = this.heroCamTarget.x;
-    this.updateHorizonYearLabels();
 
-    const clamped = THREE.MathUtils.clamp(this.eraProgress, 0, 1);
-    const isEraLock = clamped >= 0.9;
+    const eraCount = Math.max(2, this.horizonArchEraCount);
+    let activeIdx = Math.max(0, Math.min(eraCount - 1, this.streetEraIndex));
+
+    if (this.horizonRewindActive) {
+      this.horizonRewindElapsed += Math.max(0, delta);
+      const u = THREE.MathUtils.clamp(
+        this.horizonRewindElapsed / Math.max(0.2, this.horizonRewindDuration),
+        0,
+        1,
+      );
+      this.horizonPlayheadT = THREE.MathUtils.lerp(
+        this.horizonRewindStartT,
+        0,
+        easeInOutCubic(u),
+      );
+      activeIdx = Math.max(
+        0,
+        Math.min(eraCount - 1, Math.round(this.horizonPlayheadT * (eraCount - 1))),
+      );
+      this.updateHorizonYearLabels(activeIdx);
+    } else {
+      this.updateHorizonYearLabels();
+      const intraFrac =
+        this.eraProgress < 0.98 && activeIdx < eraCount - 1 ? this.eraProgress * 0.55 : 0;
+      const targetT = THREE.MathUtils.clamp((activeIdx + intraFrac) / (eraCount - 1), 0, 1);
+      this.horizonPlayheadT =
+        delta > 0 ? THREE.MathUtils.damp(this.horizonPlayheadT, targetT, 6.8, delta) : targetT;
+    }
+
+    const clamped = THREE.MathUtils.clamp(this.horizonPlayheadT, 0, 1);
     const drawCount = Math.floor((this.horizonProgressTotalIndices * clamped) / 3) * 3;
     this.horizonProgressArc.geometry.setDrawRange(0, Math.max(0, drawCount));
 
     const angle = Math.PI * (1 - clamped); // PI (left) -> 0 (right)
-    this.horizonBead.position.set(Math.cos(angle) * 14.2, Math.sin(angle) * 3.05, 0);
+    const bx = Math.cos(angle) * 13.6;
+    const by = Math.sin(angle) * 3.15;
+    this.horizonBead.position.set(bx, by, 0.02);
+    this.horizonBeadHalo?.position.set(bx, by, 0.02);
+    this.horizonBeadRing?.position.set(bx, by, 0.02);
 
-    const pulse = isEraLock ? 0.5 + 0.5 * Math.sin(elapsed * 8.0) : 0;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * (this.horizonRewindActive ? 9.0 : 4.5));
     if (this.horizonProgressMat) {
-      this.horizonProgressMat.emissiveIntensity = 0.85 + pulse * 0.7;
+      this.horizonProgressMat.emissiveIntensity = 1.25 + pulse * 0.45;
     }
     if (this.horizonBeadMat) {
-      this.horizonBeadMat.emissiveIntensity = 1.25 + pulse * 0.9;
-      const beadScale = isEraLock ? 1.15 + pulse * 0.25 : 1.0;
-      this.horizonBead.scale.setScalar(beadScale);
+      this.horizonBeadMat.emissiveIntensity = 2.0 + pulse * 0.9;
+    }
+    this.horizonBead.scale.setScalar(1.0 + pulse * (this.horizonRewindActive ? 0.28 : 0.16));
+    if (this.horizonBeadHalo) {
+      const hs = (this.horizonRewindActive ? 1.45 : 1.15) + pulse * 0.35;
+      this.horizonBeadHalo.scale.set(hs, hs, 1);
+    }
+    if (this.horizonBeadRing) {
+      this.horizonBeadRing.scale.setScalar(0.95 + pulse * 0.2);
     }
 
     for (let i = 0; i < this.horizonTickMats.length; i++) {
-      const lit = i / 16 <= clamped + 0.005;
+      const tickT = i / (eraCount - 1);
+      const isCurrent = i === activeIdx;
+      const lit = tickT <= clamped + 0.015;
       const mat = this.horizonTickMats[i];
-      if (lit) {
+      if (isCurrent) {
+        mat.color.setHex(0xfef08a);
+        mat.emissive.setHex(0xf59e0b);
+        mat.emissiveIntensity = 1.3 + pulse * 0.45;
+      } else if (lit) {
         mat.color.setHex(0xfde68a);
         mat.emissive.setHex(0xd97706);
-        mat.emissiveIntensity = 0.65 + pulse * 0.45;
+        mat.emissiveIntensity = 0.75;
       } else {
         mat.color.setHex(0x64748b);
         mat.emissive.setHex(0x1e293b);
-        mat.emissiveIntensity = 0.2;
+        mat.emissiveIntensity = 0.25;
       }
     }
   }
@@ -1184,6 +1365,7 @@ export class DioramaStage {
     this.spotlightOverride = null;
     this.clearSlabs();
     this.buildSlabs(models, this.streetEraIndex);
+    this.rebuildHorizonArch();
     this.officesWorld.setModels(models);
 
     const resolvedWorld = normalizeWorldConfig(worldConfig, sharedWorld) ?? BENGAL_WORLD_CONFIG;
@@ -1258,7 +1440,8 @@ export class DioramaStage {
     const box = new THREE.Box3();
     for (const slab of this.slabs) {
       slab.root.updateMatrixWorld(true);
-      // Expand only by physical slab geometry (exclude floating calloutSprite so wide labels don't skew center)
+      const sx = slab.root.position.x;
+      // Expand by all physical slab geometry (exclude floating calloutSprite)
       slab.root.traverse((obj) => {
         if (obj === slab.calloutSprite) return;
         if ((obj as THREE.Mesh).isMesh) {
@@ -1267,11 +1450,14 @@ export class DioramaStage {
           box.expandByObject(mesh);
         }
       });
+      // Reserve worst-case late-era building/slab footprint so 4 slabs never clip in late eras
+      box.expandByPoint(_v3A.set(sx - 2.35, -0.48, -2.75));
+      box.expandByPoint(_v3A.set(sx + 2.55, 2.55, 3.45));
     }
     return box;
   }
 
-  private updateHeroOverviewCamera(): void {
+  private updateHeroOverviewCamera(snap = true): void {
     if (this.slabs.length === 0) return;
     const box = this.computeSlabsBodyBox();
     if (box.isEmpty()) return;
@@ -1292,13 +1478,12 @@ export class DioramaStage {
     const dirY = Math.sin(elevAngle);
     const dirZ = Math.cos(elevAngle);
 
-    // Camera basis vectors for forward=(-0,-dirY,-dirZ), right=(1,0,0), up=(0,dirZ,-dirY)
     const targetX = center.x;
-    const targetY = 0.22;
+    const targetY = 0.28;
     const targetZ = center.z;
 
-    // Fit ALL 8 corners of the combined Box3 inside safe NDC bounds (leaves comfortable margin for edges & HUD)
-    const safeH = isFour ? 0.88 : 0.85;
+    // ~10% horizontal & ~11% vertical breathing room inside 16:9 viewport
+    const safeH = isFour ? 0.8 : 0.82;
     const safeV = isFour ? 0.78 : 0.78;
     const xs = [box.min.x, box.max.x];
     const ys = [box.min.y, box.max.y];
@@ -1311,9 +1496,7 @@ export class DioramaStage {
           const rx = cx - targetX;
           const ry = cy - targetY;
           const rz = cz - targetZ;
-          // Depth offset along view direction relative to target (positive = closer to camera)
           const towardsCam = ry * dirY + rz * dirZ;
-          // Vertical offset along camera up vector
           const upOff = ry * dirZ - rz * dirY;
           const dH = Math.abs(rx) / (safeH * tanHalfH) + towardsCam;
           const dV = Math.abs(upOff) / (safeV * tanHalfV) + towardsCam;
@@ -1323,8 +1506,8 @@ export class DioramaStage {
       }
     }
 
-    // Small breathing buffer so gentle camera drift never clips either outer slab
-    const dist = Math.max(14.0, Math.min(48, reqDist + (isFour ? 1.15 : 0.6)));
+    // Extra breathing buffer for subtle camera drift
+    const dist = Math.max(14.0, Math.min(52, reqDist + (isFour ? 1.1 : 0.65)));
 
     this.heroCamTarget.set(targetX, targetY, targetZ);
     this.heroCamPos.set(
@@ -1332,17 +1515,19 @@ export class DioramaStage {
       targetY + dirY * dist,
       targetZ + dirZ * dist,
     );
-    this.controls.maxDistance = Math.max(32, dist + 14);
+    this.controls.maxDistance = Math.max(34, dist + 14);
 
     if (this.focus === 'all' || this.focus === 'split') {
-      this.camPosCurrent.copy(this.heroCamPos);
       this.camPosTarget.copy(this.heroCamPos);
-      this.camPosStart.copy(this.heroCamPos);
-      this.camTargetCurrent.copy(this.heroCamTarget);
       this.camTargetTarget.copy(this.heroCamTarget);
-      this.camTargetStart.copy(this.heroCamTarget);
-      this.camera.position.copy(this.heroCamPos);
-      this.controls.target.copy(this.heroCamTarget);
+      if (snap) {
+        this.camPosCurrent.copy(this.heroCamPos);
+        this.camPosStart.copy(this.heroCamPos);
+        this.camTargetCurrent.copy(this.heroCamTarget);
+        this.camTargetStart.copy(this.heroCamTarget);
+        this.camera.position.copy(this.heroCamPos);
+        this.controls.target.copy(this.heroCamTarget);
+      }
     }
   }
 
@@ -2066,10 +2251,10 @@ export class DioramaStage {
     freightPulseMesh.visible = false;
     root.add(freightPulseMesh);
 
-    // 13. Floating 3D Callout Pill Sprite
+    // 13. Floating 3D Callout Pill Sprite (max 1 compact tag per slab)
     const calloutCanvas = document.createElement('canvas');
-    calloutCanvas.width = 512;
-    calloutCanvas.height = 112;
+    calloutCanvas.width = 320;
+    calloutCanvas.height = 96;
     const calloutTex = new THREE.CanvasTexture(calloutCanvas);
     calloutTex.colorSpace = THREE.SRGBColorSpace;
     const calloutMat = new THREE.SpriteMaterial({
@@ -2080,8 +2265,8 @@ export class DioramaStage {
       fog: false,
     });
     const calloutSprite = new THREE.Sprite(calloutMat);
-    calloutSprite.position.set(0.05, 2.75, -0.2);
-    calloutSprite.scale.set(2.35, 0.52, 1);
+    calloutSprite.position.set(0.05, 2.7, -0.2);
+    calloutSprite.scale.set(1.85, 0.44, 1);
     calloutSprite.renderOrder = 30;
     root.add(calloutSprite);
 
@@ -2225,6 +2410,8 @@ export class DioramaStage {
       calloutSprite,
       calloutCanvas,
       calloutTex,
+      calloutBaseW: 1.85,
+      calloutBaseH: 0.44,
       slabLight,
       boomLight,
       droughtHaze,
@@ -2311,10 +2498,13 @@ export class DioramaStage {
       ctrl.calloutTex.needsUpdate = true;
     }
     const isFour = this.slabs.length >= 4 || this.currentModels.length >= 4;
-    const baseH = isFour ? 0.58 : 0.54;
-    const maxW = isFour ? 4.5 : 5.1;
+    const baseH = isFour ? 0.42 : 0.4;
+    const maxW = isFour ? 2.65 : 2.95;
     const w = Math.min(maxW, baseH * ratio);
-    ctrl.calloutSprite.scale.set(w, w / Math.max(0.5, ratio), 1);
+    const h = w / Math.max(0.5, ratio);
+    ctrl.calloutBaseW = w;
+    ctrl.calloutBaseH = h;
+    ctrl.calloutSprite.scale.set(w, h, 1);
   }
 
   private getGroundKind(mode: StageMode): GroundSceneKind {
@@ -2328,6 +2518,7 @@ export class DioramaStage {
     this.streetEraIndex = safeIdx;
     if (eraLabel) {
       this.currentEraLabel = eraLabel;
+      this.knownEraLabels[safeIdx] = eraLabel;
     }
 
     let minStab = 100;
@@ -2348,6 +2539,9 @@ export class DioramaStage {
     const avgEcon = count > 0 ? sumEcon / count : 50;
 
     this.sharedWorldStage.syncEra(safeIdx, avgEcon, this.lowestStability);
+    if (this.focus === 'all' || this.focus === 'split') {
+      this.updateHeroOverviewCamera(false);
+    }
 
     const streetModel = models.find((m) => m.id === this.streetModelId) || models[0];
     if (streetModel) {
@@ -2424,8 +2618,102 @@ export class DioramaStage {
     this.spotlightOverride = modelId;
   }
 
+  public triggerHorizonRewind(durationMs?: number): void {
+    const eraCount = Math.max(2, this.horizonArchEraCount);
+    const fallbackStart = Math.max(0.45, this.streetEraIndex / (eraCount - 1));
+    this.horizonRewindStartT =
+      this.horizonPlayheadT > 0.08 ? this.horizonPlayheadT : fallbackStart;
+    this.horizonRewindElapsed = 0;
+    const rawSec =
+      typeof durationMs === 'number' && Number.isFinite(durationMs)
+        ? (durationMs / 1000) * 0.75
+        : 1.6;
+    this.horizonRewindDuration = THREE.MathUtils.clamp(rawSec, 0.9, 2.5);
+    this.horizonRewindActive = true;
+  }
+
+  public clearHorizonRewind(): void {
+    this.horizonRewindActive = false;
+  }
+
+  public triggerColdOpenCamera(
+    camHint?: string,
+    focusHint?: CameraFocus,
+    isRewind = false,
+  ): void {
+    this.stageMode = 'map';
+    this.userControlling = false;
+    const resolvedFocus: CameraFocus =
+      isRewind
+        ? 'all'
+        : focusHint && typeof focusHint === 'string' && focusHint.trim()
+          ? (focusHint.trim() as CameraFocus)
+          : this.focus;
+    this.focus = resolvedFocus;
+    this.coldOpenActive = true;
+    this.coldOpenCamFocus = resolvedFocus;
+    this.camTransitionDuration = isRewind ? 0.45 : 0.34;
+
+    const camKey = (camHint || 'push').toLowerCase();
+    const isTight =
+      !isRewind && /push|zoom|dolly|macro|closeup|hero|punch/.test(camKey);
+    const slab =
+      resolvedFocus !== 'all' && resolvedFocus !== 'split'
+        ? this.slabs.find((s) => s.id === resolvedFocus)
+        : undefined;
+
+    if (slab && Number.isFinite(slab.root.position.x)) {
+      const x = slab.root.position.x;
+      const punchPos = _v3A.set(x + 0.78, isTight ? 4.2 : 4.7, isTight ? 5.85 : 6.8);
+      const punchTarget = _v3B.set(x + 0.08, 0.55, 0.12);
+      // Snappy documentary cut jump partway toward the target, then push in
+      this.camPosCurrent.lerp(punchPos, 0.42);
+      this.camTargetCurrent.lerp(punchTarget, 0.42);
+      this.camPosStart.copy(this.camPosCurrent);
+      this.camTargetStart.copy(this.camTargetCurrent);
+      this.camPosTarget.copy(punchPos);
+      this.camTargetTarget.copy(punchTarget);
+      this.coldOpenPushZSpeed = -0.58;
+      this.coldOpenPushYSpeed = -0.22;
+    } else if (isRewind) {
+      // Wide establishing hero cut so the full 1947–2026 Horizon Arch rewind sweep is crisp
+      this.camPosStart.copy(this.camPosCurrent);
+      this.camTargetStart.copy(this.camTargetCurrent);
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
+      this.coldOpenPushZSpeed = -0.38;
+      this.coldOpenPushYSpeed = -0.14;
+    } else {
+      // Snappy push-in across the 4-slab overview stage
+      const zoomFactor = isTight ? 0.74 : 0.85;
+      _v3A.subVectors(this.heroCamPos, this.heroCamTarget).multiplyScalar(zoomFactor).add(this.heroCamTarget);
+      this.camPosCurrent.lerp(_v3A, 0.35);
+      this.camTargetCurrent.lerp(this.heroCamTarget, 0.35);
+      this.camPosStart.copy(this.camPosCurrent);
+      this.camTargetStart.copy(this.camTargetCurrent);
+      this.camPosTarget.copy(_v3A);
+      this.camTargetTarget.copy(this.heroCamTarget);
+      this.coldOpenPushZSpeed = -0.82;
+      this.coldOpenPushYSpeed = -0.28;
+    }
+
+    this.camTransitionT = 0;
+  }
+
+  public clearColdOpenCamera(): void {
+    this.coldOpenActive = false;
+    this.coldOpenCamFocus = null;
+    this.coldOpenPushZSpeed = 0;
+    this.coldOpenPushYSpeed = 0;
+    this.camTransitionDuration = 1.1;
+  }
+
   public setFocus(focus: CameraFocus): void {
     const safeFocus = typeof focus === 'string' && focus.trim() ? focus.trim() : 'all';
+    if (this.coldOpenActive && this.coldOpenCamFocus === safeFocus) {
+      return;
+    }
+    this.clearColdOpenCamera();
     this.focus = safeFocus;
     this.userControlling = false;
 
@@ -3017,8 +3305,10 @@ export class DioramaStage {
     const viewW = Math.max(320, this.container.clientWidth || 1280);
     const viewH = Math.max(240, this.container.clientHeight || 720);
     const minGapY = (12 * 2) / viewH; // >= 12px gap in NDC Y
-    const safeX = 0.96; // safe horizontal viewport margin (NDC)
-    const safeTopY = 0.86;
+    const minGapX = (10 * 2) / viewW;
+    const safeX = 0.94; // safe horizontal viewport margin (NDC)
+    const safeTopY = 0.85;
+    const maxTagPx = 160;
 
     // Camera right & up vectors for estimating projected sprite half-extents
     this._calloutRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
@@ -3036,25 +3326,35 @@ export class DioramaStage {
     }> = [];
 
     for (const ctrl of this.slabs) {
+      ctrl.calloutSprite.scale.set(ctrl.calloutBaseW, ctrl.calloutBaseH, 1);
       ctrl.root.updateMatrixWorld(true);
       ctrl.calloutSprite.getWorldPosition(this._calloutProj);
-      const halfWorldW = (ctrl.calloutSprite.scale.x * ctrl.root.scale.x) / 2;
-      const halfWorldH = (ctrl.calloutSprite.scale.y * ctrl.root.scale.y) / 2;
 
-      // Measure NDC half-width & half-height accurately at sprite depth
-      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutRight, halfWorldW);
+      const baseHalfWorldW = (ctrl.calloutBaseW * ctrl.root.scale.x) / 2;
+      const baseHalfWorldH = (ctrl.calloutBaseH * ctrl.root.scale.y) / 2;
+
+      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutRight, baseHalfWorldW);
       this._calloutEdge.project(this.camera);
       const edgeX = this._calloutEdge.x;
 
-      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutUp, halfWorldH);
+      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutUp, baseHalfWorldH);
       this._calloutEdge.project(this.camera);
       const edgeY = this._calloutEdge.y;
 
       this._calloutProj.project(this.camera);
       if (this._calloutProj.z < -1 || this._calloutProj.z > 1) continue;
 
-      const halfW = Math.abs(edgeX - this._calloutProj.x);
-      const halfH = Math.abs(edgeY - this._calloutProj.y);
+      let halfW = Math.abs(edgeX - this._calloutProj.x);
+      let halfH = Math.abs(edgeY - this._calloutProj.y);
+
+      // Strictly cap rendered screen width per tag at <= 160px
+      const screenPxW = halfW * viewW;
+      if (screenPxW > maxTagPx && screenPxW > 1) {
+        const shrink = maxTagPx / screenPxW;
+        ctrl.calloutSprite.scale.set(ctrl.calloutBaseW * shrink, ctrl.calloutBaseH * shrink, 1);
+        halfW *= shrink;
+        halfH *= shrink;
+      }
 
       // Clamp horizontally inside safe viewport margin so leftmost/rightmost tags never clip
       let cx = this._calloutProj.x;
@@ -3073,23 +3373,22 @@ export class DioramaStage {
       });
     }
 
-    // Sort left-to-right and resolve any overlapping pairs by staggering vertically upward (>= 12px gap)
+    // Sort left-to-right and resolve any overlapping pairs across 2 passes
     rects.sort((a, b) => a.cx - b.cx);
-    for (let i = 0; i < rects.length; i++) {
-      for (let j = i + 1; j < rects.length; j++) {
-        const a = rects[i];
-        const b = rects[j];
-        const overlapX = a.halfW + b.halfW + (8 * 2) / viewW - Math.abs(a.cx - b.cx);
-        const overlapY = a.halfH + b.halfH + minGapY - Math.abs(a.cy - b.cy);
-        if (overlapX > 0 && overlapY > 0) {
-          // Stagger alternating tags slightly upward so leader position stays intuitive
-          const target = b.cy >= a.cy ? b : a;
-          target.cy += overlapY;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i];
+          const b = rects[j];
+          const overlapX = a.halfW + b.halfW + minGapX - Math.abs(a.cx - b.cx);
+          const overlapY = a.halfH + b.halfH + minGapY - Math.abs(a.cy - b.cy);
+          if (overlapX > 0 && overlapY > 0) {
+            b.cy = a.cy + a.halfH + b.halfH + minGapY;
+          }
         }
-      }
-      // Prevent top clipping under header bar
-      if (rects[i].cy + rects[i].halfH > safeTopY) {
-        rects[i].cy = safeTopY - rects[i].halfH;
+        if (rects[i].cy + rects[i].halfH > safeTopY) {
+          rects[i].cy = safeTopY - rects[i].halfH;
+        }
       }
     }
 
@@ -3102,7 +3401,6 @@ export class DioramaStage {
         r.ctrl.calloutSprite.position.y = this._calloutProj.y;
       }
     }
-    void viewW;
   }
 
   private startLoop(): void {
@@ -3120,10 +3418,10 @@ export class DioramaStage {
             this.atmosphere?.update(elapsed, this.lowestStability);
             const fog = this.scene.fog as THREE.FogExp2;
             const crisisNorm = THREE.MathUtils.clamp((45 - this.lowestStability) / 25, 0, 1);
-            _colorA.setHex(0x090d16);
-            _colorB.setHex(0x1f0d14);
+            _colorA.setHex(0x070b15);
+            _colorB.setHex(0x1b0b12);
             fog.color.lerpColors(_colorA, _colorB, crisisNorm);
-            fog.density = THREE.MathUtils.lerp(0.018, 0.028, crisisNorm);
+            fog.density = THREE.MathUtils.lerp(0.014, 0.022, crisisNorm);
             if (this.rimLight) {
               this.rimLight.color.setHex(crisisNorm > 0.45 ? 0xf87171 : 0x60a5fa);
             }
@@ -3156,10 +3454,18 @@ export class DioramaStage {
 
           if (this.stageMode === 'map' && !this.userControlling && this.focus !== 'split') {
             if (this.camTransitionT < 1 && delta > 0) {
-              this.camTransitionT = Math.min(1, this.camTransitionT + delta / 1.1);
+              this.camTransitionT = Math.min(
+                1,
+                this.camTransitionT + delta / Math.max(0.2, this.camTransitionDuration),
+              );
               const ease = easeInOutCubic(this.camTransitionT);
               this.camPosCurrent.lerpVectors(this.camPosStart, this.camPosTarget, ease);
               this.camTargetCurrent.lerpVectors(this.camTargetStart, this.camTargetTarget, ease);
+            } else if (this.coldOpenActive && delta > 0) {
+              this.camPosTarget.z = Math.max(4.6, this.camPosTarget.z + this.coldOpenPushZSpeed * delta);
+              this.camPosTarget.y = Math.max(3.2, this.camPosTarget.y + this.coldOpenPushYSpeed * delta);
+              this.camPosCurrent.lerp(this.camPosTarget, Math.min(1, delta * 5.2));
+              this.camTargetCurrent.lerp(this.camTargetTarget, Math.min(1, delta * 5.2));
             } else {
               const breathX = Math.sin(elapsed * 0.38) * (this.focus === 'all' ? 0.24 : 0.14);
               const breathY = Math.cos(elapsed * 0.29) * (this.focus === 'all' ? 0.13 : 0.08);
@@ -3206,7 +3512,7 @@ export class DioramaStage {
             this.controls.update();
           }
 
-          this.updateHorizonArch(elapsed);
+          this.updateHorizonArch(elapsed, delta);
           this.resolveCalloutLayout();
           this.renderScene(delta, elapsed, anyCrisis);
         }
@@ -3239,6 +3545,7 @@ export class DioramaStage {
     clearTimeout(this.frameId);
     this.cleanupListeners();
     this.controls.dispose();
+    this.disposeHorizonArch();
     this.atmosphere?.dispose();
     this.streetWorld.dispose();
     this.officesWorld.dispose();

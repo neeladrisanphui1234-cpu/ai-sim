@@ -341,7 +341,7 @@ export function drawCalloutTexture(
   accentColor: string,
   isCrisis: boolean,
 ): number {
-  return drawDynamicCalloutPill(canvas, text, accentColor, isCrisis);
+  return drawDynamicCalloutPill(canvas, text, accentColor, isCrisis, undefined, { compact: true });
 }
 
 export function createRegionLabelTexture(label: string): THREE.CanvasTexture {

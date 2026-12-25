@@ -5,6 +5,11 @@ import { ColdOpenCardItem } from '../types/episode';
 interface ColdOpenOverlayProps {
   episodeTitle: string;
   coldOpen: ColdOpenCardItem[];
+  isScriptMode?: boolean;
+  shotHeadline?: string;
+  shotSub?: string;
+  eraLabel?: string;
+  borderEvent?: string;
   onRewindAndPlay: () => void;
   onClose: () => void;
 }
@@ -12,6 +17,11 @@ interface ColdOpenOverlayProps {
 export function ColdOpenOverlay({
   episodeTitle,
   coldOpen,
+  isScriptMode = false,
+  shotHeadline,
+  shotSub,
+  eraLabel,
+  borderEvent,
   onRewindAndPlay,
   onClose,
 }: ColdOpenOverlayProps) {
@@ -25,6 +35,59 @@ export function ColdOpenOverlay({
       clearTimeout(t2);
     };
   }, []);
+
+  if (isScriptMode) {
+    const isRewind = borderEvent === 'rewind';
+    const stampTitle = (shotHeadline || episodeTitle || 'SIMULATION PROLOGUE').trim();
+    const stampKicker = isRewind
+      ? 'REWINDING TO TURN 0 · 1947'
+      : eraLabel
+        ? `PROLOGUE · ${eraLabel}`
+        : 'PROLOGUE · SIMULATION ARCHIVE';
+
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 z-35 flex flex-col items-center justify-center pb-28 px-6 select-none"
+        aria-live="polite"
+      >
+        <div className="modal-enter flex flex-col items-center text-center max-w-4xl">
+          <div
+            className={`inline-flex items-center gap-2 rounded border px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.22em] shadow-xl ${
+              isRewind
+                ? 'border-amber-400/80 bg-[#070b15]/95 text-amber-300'
+                : 'border-rose-500/80 bg-[#12070c]/95 text-rose-300'
+            }`}
+          >
+            {isRewind ? (
+              <RotateCcw
+                className="w-3.5 h-3.5 shrink-0 animate-spin"
+                style={{ animationDirection: 'reverse', animationDuration: '2.2s' }}
+              />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{stampKicker}</span>
+          </div>
+
+          <h2 className="mt-3 font-[var(--font-display)] text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight text-white leading-[1.04] drop-shadow-[0_6px_26px_rgba(0,0,0,0.96)]">
+            {stampTitle}
+          </h2>
+
+          <div
+            className={`mt-3 h-[3px] w-24 rounded-full ${
+              isRewind ? 'bg-amber-400' : 'bg-rose-500'
+            }`}
+          />
+
+          {shotSub && (
+            <p className="mt-3 rounded border border-slate-600/85 bg-[#070b15]/95 px-4 py-1.5 font-mono text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] text-slate-100 shadow-xl">
+              {shotSub}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
