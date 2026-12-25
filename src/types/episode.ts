@@ -256,6 +256,12 @@ export type SpotlightMetric =
   | 'literacy'
   | 'sparkline';
 
+export type FamilyId =
+  | 'hooghly_farmer'
+  | 'hooghly_farming'
+  | 'petrapole_border'
+  | 'kolkata_student';
+
 export interface StoryShot {
   eraIndex: number;
   mode: StoryShotMode;
@@ -266,6 +272,7 @@ export interface StoryShot {
   chartType?: DocumentaryChartType;
   vignette?: VignetteId;
   forkCue?: ForkCueId;
+  familyId?: FamilyId;
   durationMs?: number;
   tStart?: number;
   tEnd?: number;
@@ -518,6 +525,15 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
   const subtitle = typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined;
   const spotlightMetric = normalizeSpotlightMetric(obj.spotlightMetric);
   const forkCue = normalizeForkCueId(obj.forkCue);
+  const rawFamily = typeof obj.familyId === 'string' ? obj.familyId.trim().toLowerCase() : '';
+  const familyId: FamilyId | undefined =
+    rawFamily === 'hooghly_farmer' || rawFamily === 'hooghly_farming'
+      ? 'hooghly_farming'
+      : rawFamily === 'petrapole_border'
+        ? 'petrapole_border'
+        : rawFamily === 'kolkata_student'
+          ? 'kolkata_student'
+          : undefined;
 
   return {
     eraIndex,
@@ -529,6 +545,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(chartType ? { chartType } : {}),
     ...(vignette ? { vignette } : {}),
     ...(forkCue ? { forkCue } : {}),
+    ...(familyId ? { familyId } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))

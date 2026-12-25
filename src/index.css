@@ -199,3 +199,147 @@
   animation: eraLockPulse 680ms ease-in-out infinite;
 }
 
+/* === Animated Single-Family Stage (60fps transform+opacity) === */
+@keyframes familyColEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) translateX(-10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) translateX(0);
+  }
+}
+
+.family-col-enter {
+  opacity: 0;
+  animation: familyColEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes familyProgressGrow {
+  0% {
+    transform: scaleY(0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.family-progress-line {
+  transform-origin: top center;
+  animation: familyProgressGrow 680ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* === Animated Historical Pivot / Fork Cards (pure CSS/SVG, 60fps-safe) === */
+@keyframes forkCardFade {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.fork-card-enter {
+  animation: forkCardFade 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes forkStampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(1.25) rotate(-3deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.fork-stamp-slam {
+  animation: forkStampSlam 420ms 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes forkDashFlow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.fork-dash-flow {
+  animation: forkDashFlow 1.15s linear infinite;
+}
+
+@keyframes forkSvgDraw {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0.4;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.fork-svg-draw {
+  stroke-dasharray: 320;
+  animation: forkSvgDraw 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes forkFactoryDrift {
+  0% {
+    transform: translateX(0);
+    opacity: 0.4;
+  }
+  20% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-160px);
+    opacity: 0.25;
+  }
+}
+
+.fork-factory-drift {
+  animation: forkFactoryDrift 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes forkPulseRing {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.fork-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: forkPulseRing 1.5s ease-out infinite;
+}
+
+@keyframes forkBreakPulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.fork-break-pulse {
+  animation: forkBreakPulse 1.05s 650ms ease-in-out infinite;
+}

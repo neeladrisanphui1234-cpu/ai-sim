@@ -129,6 +129,7 @@ function AppInner() {
   const [activeSpotlightMetric, setActiveSpotlightMetric] =
     useState<SpotlightMetric | null>(null);
   const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
+  const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
   );
@@ -680,6 +681,9 @@ function AppInner() {
         setEraIndex(safeEra);
         setActiveSpotlightMetric(shot.spotlightMetric ?? null);
         setActiveForkCue(shot.forkCue ?? null);
+        if (shot.familyId) {
+          setActiveFamilyId(shot.familyId);
+        }
         setScriptCaption(shot.subtitle ?? shot.caption ?? null);
 
         if (shot.vignette && VIGNETTE_REGISTRY[shot.vignette]) {
@@ -1823,6 +1827,7 @@ function AppInner() {
         {/* Non-graphic Tactical Fork Cue Overlay */}
         {activeForkCue && overlay === 'none' && (
           <ForkCueOverlay
+            key={`${activeForkCue}-${eraIndex}`}
             cueId={activeForkCue}
             onClose={() => setActiveForkCue(null)}
           />
@@ -2331,6 +2336,7 @@ function AppInner() {
           models={episode.models}
           eras={episode.eras}
           eraIndex={eraIndex}
+          initialFamilyId={activeFamilyId}
           onClose={() => setOverlay('none')}
         />
       )}
