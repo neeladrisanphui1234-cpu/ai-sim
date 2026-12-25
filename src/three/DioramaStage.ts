@@ -214,16 +214,16 @@ function createInfiniteStudioTexture(maxAniso: number): THREE.CanvasTexture {
   canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  // Deep navy-slate matte studio gradient (zero grey glare)
-  const grad = ctx.createRadialGradient(512, 512, 30, 512, 512, 512);
-  grad.addColorStop(0, '#10192e');
-  grad.addColorStop(0.45, '#0b1121');
-  grad.addColorStop(1, '#070b15');
+  // Deep obsidian-navy war-room studio gradient (#0b1220 center glow -> #05080f edge)
+  const grad = ctx.createRadialGradient(512, 512, 24, 512, 512, 512);
+  grad.addColorStop(0, '#0b1220');
+  grad.addColorStop(0.45, '#070b15');
+  grad.addColorStop(1, '#05080f');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
 
   // Subtle concentric radial grid rings
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
   ctx.lineWidth = 1.25;
   for (let r = 80; r <= 480; r += 65) {
     ctx.beginPath();
@@ -1031,7 +1031,7 @@ export class DioramaStage {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setClearColor(0x070b15, 1);
+    this.renderer.setClearColor(0x05080f, 1);
 
     const rect = container.getBoundingClientRect();
     const width = Math.max(rect.width || container.clientWidth || 1280, 320);
@@ -1057,8 +1057,8 @@ export class DioramaStage {
     container.appendChild(this.transitionCanvas);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x070b15);
-    this.scene.fog = new THREE.FogExp2(0x070b15, 0.014);
+    this.scene.background = new THREE.Color(0x05080f);
+    this.scene.fog = new THREE.FogExp2(0x05080f, 0.0145);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmremEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -1110,13 +1110,13 @@ export class DioramaStage {
   }
 
   private setupLighting(): void {
-    // Cool sky / deep navy-slate ground studio fill
-    const hemi = new THREE.HemisphereLight(0xc7dfff, 0x0f172a, 0.72);
+    // Cool sky / deep obsidian-navy ground war-room studio fill
+    const hemi = new THREE.HemisphereLight(0xb8d4f8, 0x05080f, 0.62);
     this.hemiLight = hemi;
     this.scene.add(hemi);
 
-    // Warm cream key light (#ffedd5) with crisp subtle soft shadows across all 4 slabs
-    const key = new THREE.DirectionalLight(0xffedd5, 2.45);
+    // Warm DeskIntro tungsten key light (#ffe8c8) with crisp shadows across slabs
+    const key = new THREE.DirectionalLight(0xffe8c8, 2.65);
     key.position.set(10, 17, 11);
     key.castShadow = !this.isSoftwareGl;
     key.shadow.mapSize.width = 1024;
@@ -1134,13 +1134,13 @@ export class DioramaStage {
     this.scene.add(key);
 
     // Crisp cool rim light (#60a5fa), shifts warm-red during stability crisis
-    const rim = new THREE.DirectionalLight(0x60a5fa, 1.35);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 1.48);
     rim.position.set(-12, 9, -14);
     this.rimLight = rim;
     this.scene.add(rim);
 
     // Subtle warm bounce fill
-    const fill = new THREE.DirectionalLight(0xfef3c7, 0.34);
+    const fill = new THREE.DirectionalLight(0xfef3c7, 0.36);
     fill.position.set(-9, 6, 9);
     this.fillLight = fill;
     this.scene.add(fill);
@@ -1244,13 +1244,22 @@ export class DioramaStage {
     ctx.clearRect(0, 0, w, h);
 
     const isDay = this.lightingPreset === 'daylight';
-    ctx.fillStyle = isDay ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)';
+    ctx.fillStyle = isDay ? 'rgba(255, 255, 255, 0.94)' : 'rgba(9, 14, 24, 0.94)';
     ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.roundRect(10, 10, w - 20, h - 20, 18);
+    ctx.roundRect(10, 10, w - 20, h - 20, 14);
     ctx.fill();
     ctx.stroke();
+
+    if (!isDay) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(24, 12);
+      ctx.lineTo(w - 24, 12);
+      ctx.stroke();
+    }
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1258,7 +1267,7 @@ export class DioramaStage {
     ctx.font = '800 50px "JetBrains Mono", monospace';
     ctx.fillText(valueStr, w / 2, h * 0.42);
 
-    ctx.fillStyle = isDay ? '#334155' : '#cbd5e1';
+    ctx.fillStyle = isDay ? '#334155' : '#94a3b8';
     ctx.font = '700 22px "JetBrains Mono", monospace';
     ctx.fillText(label, w / 2, h * 0.74);
   }
@@ -1295,8 +1304,8 @@ export class DioramaStage {
   private buildLineupScene(models: ModelLane[], initialEraIdx: number, aspect: number): void {
     this.disposeLineupScene();
     const ls = new THREE.Scene();
-    ls.background = new THREE.Color(0x0b1222);
-    ls.fog = new THREE.FogExp2(0x0b1222, 0.022);
+    ls.background = new THREE.Color(0x05080f);
+    ls.fog = new THREE.FogExp2(0x05080f, 0.024);
     ls.environment = this.pmremEnv;
 
     const lCam = new THREE.PerspectiveCamera(32, aspect, 0.2, 80);
@@ -1304,9 +1313,9 @@ export class DioramaStage {
     lCam.lookAt(0, 1.85, 0);
     this.lineupCamCurrent.set(0, 4.18, 13.65);
 
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 0.95);
+    const hemi = new THREE.HemisphereLight(0xc7ddff, 0x05080f, 0.65);
     ls.add(hemi);
-    const key = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    const key = new THREE.DirectionalLight(0xffe8c8, 2.35);
     key.position.set(7, 13, 10);
     key.castShadow = !this.isSoftwareGl;
     key.shadow.mapSize.set(1024, 1024);
@@ -1316,19 +1325,23 @@ export class DioramaStage {
     key.shadow.camera.bottom = -4;
     ls.add(key);
 
-    const floorGeo = new THREE.PlaneGeometry(48, 32);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 1.35);
+    rim.position.set(-8, 7, -11);
+    ls.add(rim);
+
+    const floorGeo = new THREE.PlaneGeometry(52, 36);
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x131d33,
-      roughness: 0.92,
-      metalness: 0.04,
+      color: 0x070b14,
+      roughness: 0.36,
+      metalness: 0.45,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.receiveShadow = true;
     ls.add(floor);
     this.lineupFloorMat = floorMat;
 
-    const grid = new THREE.GridHelper(28, 28, 0x334155, 0x1e293b);
+    const grid = new THREE.GridHelper(30, 30, 0x1e293b, 0x0c1324);
     grid.position.y = 0.005;
     ls.add(grid);
 
@@ -1340,39 +1353,77 @@ export class DioramaStage {
       const colColor = new THREE.Color(m.color);
       const x = startX + idx * spacing;
 
-      const baseGeo = new THREE.BoxGeometry(1.58, 0.16, 1.58);
+      // Obsidian base plinth + glowing faction collar
+      const baseGeo = new THREE.BoxGeometry(1.58, 0.14, 1.58);
       const baseMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.65,
-        metalness: 0.25,
+        color: 0x0b1220,
+        roughness: 0.42,
+        metalness: 0.55,
       });
       const base = new THREE.Mesh(baseGeo, baseMat);
-      base.position.set(x, 0.08, 0);
+      base.position.set(x, 0.07, 0);
       base.receiveShadow = true;
       ls.add(base);
 
-      const barGeo = new THREE.BoxGeometry(1.24, 1, 1.24);
-      const barMat = new THREE.MeshStandardMaterial({
+      const collarGeo = new THREE.BoxGeometry(1.42, 0.025, 1.42);
+      const collarMat = new THREE.MeshStandardMaterial({
         color: colColor,
-        roughness: 0.36,
-        metalness: 0.14,
+        emissive: colColor,
+        emissiveIntensity: 1.05,
+        roughness: 0.2,
+        metalness: 0.3,
+      });
+      const collar = new THREE.Mesh(collarGeo, collarMat);
+      collar.position.set(x, 0.152, 0);
+      ls.add(collar);
+
+      // Sleek smoked obsidian/glass monolith core + crisp faction-glowing edge frame
+      const barGeo = new THREE.BoxGeometry(1.22, 1, 1.22);
+      const barMat = new THREE.MeshPhysicalMaterial({
+        color: 0x080d18,
+        emissive: colColor,
+        emissiveIntensity: 0.18,
+        roughness: 0.14,
+        metalness: 0.35,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        transparent: true,
+        opacity: 0.92,
       });
       const bar = new THREE.Mesh(barGeo, barMat);
       bar.position.set(x, 0.66, 0);
       bar.castShadow = !this.isSoftwareGl;
       bar.receiveShadow = true;
+
+      const edgeGeo = new THREE.EdgesGeometry(barGeo);
+      const edgeMat = new THREE.LineBasicMaterial({
+        color: colColor,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+      bar.add(edgeLines);
       ls.add(bar);
 
-      const capGeo = new THREE.BoxGeometry(1.32, 0.12, 1.32);
+      // Luminous beveled monolith cap in faction color
+      const capGeo = new THREE.BoxGeometry(1.3, 0.09, 1.3);
       const capMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: colColor,
         emissive: colColor,
-        emissiveIntensity: 0.28,
-        roughness: 0.25,
+        emissiveIntensity: 1.15,
+        roughness: 0.18,
         metalness: 0.35,
       });
       const cap = new THREE.Mesh(capGeo, capMat);
       cap.position.set(x, 1.2, 0);
+
+      const capRimGeo = new THREE.EdgesGeometry(capGeo);
+      const capRimMat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.72,
+      });
+      cap.add(new THREE.LineSegments(capRimGeo, capRimMat));
       ls.add(cap);
 
       const labelCanvas = document.createElement('canvas');
@@ -1488,11 +1539,11 @@ export class DioramaStage {
     const isDay = preset === 'daylight';
 
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.setHex(isDay ? 0xdfe7f0 : 0x070b15);
-      this.scene.fog.density = isDay ? 0.0085 : 0.014;
+      this.scene.fog.color.setHex(isDay ? 0xdfe7f0 : 0x05080f);
+      this.scene.fog.density = isDay ? 0.0085 : 0.0145;
     }
-    this.scene.background = new THREE.Color(isDay ? 0xdbe6f2 : 0x070b15);
-    this.renderer.setClearColor(isDay ? 0xdbe6f2 : 0x070b15, 1);
+    this.scene.background = new THREE.Color(isDay ? 0xdbe6f2 : 0x05080f);
+    this.renderer.setClearColor(isDay ? 0xdbe6f2 : 0x05080f, 1);
 
     if (this.atmosphere) {
       this.atmosphere.mesh.visible = !isDay;
@@ -1504,28 +1555,28 @@ export class DioramaStage {
       this.dustPoints.visible = !isDay;
     }
     if (this.hemiLight) {
-      this.hemiLight.color.setHex(isDay ? 0xffffff : 0xc7dfff);
-      this.hemiLight.groundColor.setHex(isDay ? 0xd6cfc2 : 0x0f172a);
-      this.hemiLight.intensity = isDay ? 1.25 : 0.72;
+      this.hemiLight.color.setHex(isDay ? 0xffffff : 0xb8d4f8);
+      this.hemiLight.groundColor.setHex(isDay ? 0xd6cfc2 : 0x05080f);
+      this.hemiLight.intensity = isDay ? 1.25 : 0.62;
     }
     if (this.keyLight) {
-      this.keyLight.color.setHex(isDay ? 0xfff8eb : 0xffedd5);
-      this.keyLight.intensity = isDay ? 2.75 : 2.45;
+      this.keyLight.color.setHex(isDay ? 0xfff8eb : 0xffe8c8);
+      this.keyLight.intensity = isDay ? 2.75 : 2.65;
     }
     if (this.fillLight) {
       this.fillLight.color.setHex(isDay ? 0xe0f2fe : 0xfef3c7);
-      this.fillLight.intensity = isDay ? 0.7 : 0.34;
+      this.fillLight.intensity = isDay ? 0.7 : 0.36;
     }
     if (this.floorMat) {
       this.floorMat.color.setHex(isDay ? 0xebe6dc : 0xffffff);
       this.floorMat.roughness = isDay ? 0.96 : 0.9;
     }
     if (this.lineupScene && this.lineupScene.fog instanceof THREE.FogExp2) {
-      this.lineupScene.background = new THREE.Color(isDay ? 0xe8edf3 : 0x0b1222);
-      this.lineupScene.fog.color.setHex(isDay ? 0xe8edf3 : 0x0b1222);
+      this.lineupScene.background = new THREE.Color(isDay ? 0xe8edf3 : 0x05080f);
+      this.lineupScene.fog.color.setHex(isDay ? 0xe8edf3 : 0x05080f);
     }
     if (this.lineupFloorMat) {
-      this.lineupFloorMat.color.setHex(isDay ? 0xf3efe8 : 0x131d33);
+      this.lineupFloorMat.color.setHex(isDay ? 0xf3efe8 : 0x070b14);
     }
     this.syncLineupTargets(this.currentModels, this.streetEraIndex);
   }
@@ -4184,7 +4235,7 @@ export class DioramaStage {
         col.curHeight = THREE.MathUtils.damp(col.curHeight, col.tgtHeight, 5.2, delta);
         col.bar.scale.y = col.curHeight;
         col.bar.position.y = 0.16 + col.curHeight / 2;
-        col.cap.position.y = 0.16 + col.curHeight + 0.06;
+        col.cap.position.y = 0.16 + col.curHeight + 0.045;
         col.labelSprite.position.y = 0.16 + col.curHeight + 0.72;
         col.labelSprite.visible = !this.hideLineupLabels;
       }

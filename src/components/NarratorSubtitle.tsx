@@ -79,14 +79,14 @@ export function NarratorSubtitle({
     <div
       role="region"
       aria-label="Narrator subtitle"
-      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 overflow-hidden w-fit max-w-[78%] md:max-w-[min(78%,780px)] rounded-2xl border border-white/15 bg-[rgba(15,23,42,0.82)] px-5 py-2.5 text-center shadow-[0_12px_32px_rgba(0,0,0,0.58)] ${
+      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 overflow-hidden w-fit max-w-[78%] md:max-w-[min(78%,780px)] rounded-2xl border border-white/15 bg-[rgba(9,14,24,0.88)] backdrop-blur-[12px] px-5 py-2.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_18px_46px_rgba(0,0,0,0.68)] ${
         dockTop ? 'top-4' : 'bottom-7 md:bottom-8'
       }`}
     >
       {/* Thin shot-progress hairline synced strictly to shotProgress */}
       <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-white/12">
         <div
-          className="h-full w-full origin-left bg-amber-300"
+          className="h-full w-full origin-left bg-[#facc15]"
           style={{ transform: `scaleX(${progress.toFixed(4)})` }}
         />
       </div>
@@ -100,7 +100,7 @@ export function NarratorSubtitle({
               key={`${blockIdx}-${idx}-${word}`}
               className={
                 isCurrent
-                  ? 'text-amber-200'
+                  ? 'text-[#facc15]'
                   : isSpoken
                     ? 'text-slate-50'
                     : 'text-slate-300/72'

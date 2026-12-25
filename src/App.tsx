@@ -458,9 +458,9 @@ function AppInner() {
     stageRef.current?.setRegion(region);
     const baseline = episode.turnZeroBaseline ?? region.startingBaseline;
     const syncModels = isTurnZero
-      ? episode.models.map((m, mIdx) => {
+      ? episode.models.map((m) => {
           const baseEntry =
-            episode.turnZeroBaseline && m.eras[0] ? m.eras[0] : baseline;
+            episode.turnZeroBaseline ?? m.eras[0] ?? baseline;
           return {
             ...m,
             eras: m.eras.map((e, idx) => (idx === 0 ? (baseEntry ?? baseline) : e)),
@@ -2692,7 +2692,7 @@ function AppInner() {
       <div
         className={
           voiceoverFileName && !cleanRecordMode
-            ? 'relative z-20 flex items-center gap-3 px-4 py-1 bg-[#090d16]/96 border-b border-sky-500/30'
+            ? 'relative z-20 flex items-center gap-3 px-4 py-1 bg-[#05080f]/96 border-b border-sky-500/30'
             : 'hidden'
         }
       >
@@ -2781,6 +2781,8 @@ function AppInner() {
       {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
       <main className={`relative flex-1 min-h-0 h-full w-full overflow-hidden ${recordingTarget ? 'cursor-none' : ''}`}>
         <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
+        <div aria-hidden="true" className="warroom-vignette" />
+        <div aria-hidden="true" className="warroom-grain" />
 
         {/* Horizon Era Half-Clock Dial Arc behind slabs */}
         {stageMode === 'map' &&
@@ -3012,7 +3014,7 @@ function AppInner() {
                   className="relative h-full border-x-2"
                   style={{ borderColor: m.color }}
                 >
-                  <div className="absolute top-3 left-3 rounded-md bg-[#0a0e18]/92 border border-slate-700/80 px-2.5 py-1.5">
+                  <div className="absolute top-3 left-3 rounded-md bg-[#090e18]/92 backdrop-blur-[12px] border border-white/15 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_40px_rgba(0,0,0,0.65)]">
                     <div className="flex items-center gap-2">
                       <span
                         className="w-2 h-2 rounded-sm"
@@ -3049,7 +3051,7 @@ function AppInner() {
           overlayPlan.primaryKind !== 'forkCue' &&
           focusedModel &&
           focusedEra && (
-          <div className="pointer-events-none absolute top-4 left-5 z-10 max-w-md rounded-lg border border-slate-700/80 bg-[#0b101c]/92 px-3.5 py-2">
+          <div className="pointer-events-none absolute top-4 left-5 z-10 max-w-md rounded-lg border border-white/15 bg-[#090e18]/92 backdrop-blur-[12px] px-3.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_40px_rgba(0,0,0,0.68)]">
             <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-slate-400">
               <span
                 className="w-2 h-2 rounded-sm"

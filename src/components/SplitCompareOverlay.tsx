@@ -23,7 +23,7 @@ export function SplitCompareOverlay({
   shotElapsedSec,
 }: SplitCompareOverlayProps) {
   const p = clamp01(shotProgress);
-  const enterT = easeOutCubic(Math.max(remap(p, 0, 0.16), clamp01(shotElapsedSec / 0.38)));
+  const enterT = easeOutCubic(Math.max(remap(p, 0, 0.14), clamp01(shotElapsedSec / 0.3)));
   const exitT = 1 - remap(p, 0.9, 1.0);
   const opacity = Math.min(enterT, exitT);
 
@@ -34,21 +34,24 @@ export function SplitCompareOverlay({
     <div
       role="region"
       aria-label={`Comparison: ${compare.title}`}
-      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-[#070b15]/84 px-4 sm:px-6 pb-20 sm:pb-24"
-      style={{ opacity }}
+      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center px-4 sm:px-6 pb-20 sm:pb-24"
+      style={{
+        opacity,
+        backgroundColor: `rgba(5, 8, 15, ${(0.5 * opacity).toFixed(3)})`,
+      }}
     >
       <div
-        className="w-full max-w-[1060px] rounded-2xl border border-slate-700/80 bg-[#0d1424]/96 p-5 sm:p-6 shadow-[0_28px_72px_rgba(0,0,0,0.78)]"
+        className="w-full max-w-[1060px] rounded-2xl border border-white/12 bg-[#090e18]/92 backdrop-blur-[12px] p-5 sm:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_64px_rgba(0,0,0,0.72)]"
         style={{
-          transform: `translate3d(0, ${lerp(14, 0, enterT).toFixed(1)}px, 0) scale(${lerp(0.97, 1, enterT).toFixed(4)})`,
+          transform: `translate3d(0, ${lerp(12, 0, enterT).toFixed(1)}px, 0) scale(${lerp(0.94, 1, enterT).toFixed(4)})`,
         }}
       >
         {/* Editorial Header */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/60 pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
           <h2 className="font-[var(--font-display)] text-lg sm:text-2xl font-bold tracking-tight text-white [text-wrap:balance]">
             {compare.title}
           </h2>
-          <span className="rounded border border-slate-600/70 bg-slate-800/80 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300">
+          <span className="rounded-[4px] border border-[#facc15]/35 bg-[#facc15]/12 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#facc15]">
             {compare.badge ?? eraLabel ?? 'IDEOLOGY CLASH'}
           </span>
         </div>
@@ -63,12 +66,13 @@ export function SplitCompareOverlay({
             return (
               <div
                 key={`${item.faction}-${idx}`}
-                className="flex flex-col justify-between rounded-xl border border-slate-700/75 bg-[#121b2f]/95 p-4 shadow-lg"
+                className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0d1424]/92 p-4"
                 style={{
                   opacity: colT,
-                  transform: `translate3d(0, ${lerp(18, 0, colT).toFixed(1)}px, 0)`,
-                  borderTopWidth: '3px',
+                  transform: `translate3d(0, ${lerp(14, 0, colT).toFixed(1)}px, 0)`,
+                  borderTopWidth: '2px',
                   borderTopColor: color,
+                  boxShadow: `inset 0 1px 0 ${color}66, 0 14px 36px rgba(0, 0, 0, 0.55)`,
                 }}
               >
                 <div>
@@ -80,7 +84,7 @@ export function SplitCompareOverlay({
                       {item.faction}
                     </span>
                     {item.archetype && (
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
                         {item.archetype}
                       </span>
                     )}
@@ -98,12 +102,12 @@ export function SplitCompareOverlay({
                 </div>
 
                 {item.deltaLabel && (
-                  <div className="mt-3.5 border-t border-slate-700/60 pt-2.5">
+                  <div className="mt-3.5 border-t border-white/10 pt-2.5">
                     <span
-                      className="inline-block rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold [font-variant-numeric:tabular-nums]"
+                      className="inline-block rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-bold [font-variant-numeric:tabular-nums]"
                       style={{
                         borderColor: `${color}55`,
-                        backgroundColor: `${color}18`,
+                        backgroundColor: `${color}1a`,
                         color,
                       }}
                     >

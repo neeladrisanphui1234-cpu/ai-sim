@@ -3,6 +3,7 @@ import {
   EraEntry,
   ModelLane,
   StoryShot,
+  computeFinalAverage,
   normalizeStoryShot,
 } from '../types/episode';
 import { getDefaultEpisodeForRegion, resolveRegionConfig } from '../regions';
@@ -17,43 +18,75 @@ function canonicalFactionId(raw: unknown): string {
   return raw.trim().toLowerCase();
 }
 
+function finNum(val: unknown): number | undefined {
+  return typeof val === 'number' && Number.isFinite(val) ? Number(val) : undefined;
+}
+
+function extractAvgScore(obj: Record<string, unknown>): number | undefined {
+  return (
+    finNum(obj.finalScore) ??
+    finNum(obj.final_score) ??
+    finNum(obj.overall) ??
+    finNum(obj.avg) ??
+    finNum(obj.average) ??
+    finNum(obj.score)
+  );
+}
+
+/**
+ * Shifts base metrics proportionally so computeFinalAverage(result) equals targetAvg
+ * cleanly to 1 decimal place while preserving per-metric relative texture.
+ */
+function shiftMetricsToTargetAvg(base: EraEntry, targetAvg: number): EraEntry {
+  const clampedTarget = Number(Math.max(0, Math.min(100, targetAvg)).toFixed(1));
+  const curAvg = computeFinalAverage(base);
+  const delta = clampedTarget - curAvg;
+  const clampMetric = (v: number) => Number(Math.max(0, Math.min(100, v)).toFixed(1));
+
+  let econ = clampMetric(base.econ + delta);
+  const food = clampMetric(base.food + delta);
+  const ind = clampMetric(base.ind + delta);
+  const stab = clampMetric(base.stab + delta);
+  const lit = clampMetric(base.lit + delta);
+
+  const desiredSum = clampedTarget * 5;
+  const curSum = econ + food + ind + stab + lit;
+  const residual = Number((desiredSum - curSum).toFixed(1));
+  if (Math.abs(residual) > 0.01 && econ + residual >= 0 && econ + residual <= 100) {
+    econ = Number((econ + residual).toFixed(1));
+  } else if (Math.abs(desiredSum - curSum) > 0.25) {
+    return {
+      ...base,
+      econ: clampedTarget,
+      food: clampedTarget,
+      ind: clampedTarget,
+      stab: clampedTarget,
+      lit: clampedTarget,
+    };
+  }
+
+  return { ...base, econ, food, ind, stab, lit };
+}
+
 function patchEraEntryWithScore(base: EraEntry, rawVal: unknown): EraEntry {
   if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
     const v = Number(Math.max(0, Math.min(100, rawVal)).toFixed(1));
-    return { ...base, econ: v, food: v, ind: v, stab: v, lit: v };
+    return shiftMetricsToTargetAvg(base, v);
   }
   if (rawVal && typeof rawVal === 'object') {
     const obj = rawVal as Record<string, unknown>;
     const num = (k: string, fallback: number) =>
       typeof obj[k] === 'number' && Number.isFinite(obj[k]) ? Number(obj[k]) : fallback;
-    const avgOverride =
-      typeof obj.score === 'number' && Number.isFinite(obj.score)
-        ? Number(obj.score)
-        : typeof obj.avg === 'number' && Number.isFinite(obj.avg)
-          ? Number(obj.avg)
-          : undefined;
-    if (
-      avgOverride !== undefined &&
-      obj.econ === undefined &&
-      obj.food === undefined &&
-      obj.ind === undefined &&
-      obj.stab === undefined &&
-      obj.lit === undefined
-    ) {
-      const v = Number(Math.max(0, Math.min(100, avgOverride)).toFixed(1));
-      return {
-        ...base,
-        ...(typeof obj.decision === 'string' ? { decision: obj.decision } : {}),
-        ...(typeof obj.quote === 'string' ? { quote: obj.quote } : {}),
-        ...(typeof obj.map === 'string' ? { map: obj.map } : {}),
-        econ: v,
-        food: v,
-        ind: v,
-        stab: v,
-        lit: v,
-      };
-    }
-    return {
+    const avgOverride = extractAvgScore(obj);
+
+    const hasAllFiveMetrics =
+      typeof obj.econ === 'number' &&
+      typeof obj.food === 'number' &&
+      typeof obj.ind === 'number' &&
+      typeof obj.stab === 'number' &&
+      typeof obj.lit === 'number';
+
+    const withMeta: EraEntry = {
       ...base,
       ...(typeof obj.decision === 'string' ? { decision: obj.decision } : {}),
       ...(typeof obj.budget === 'string' ? { budget: obj.budget } : {}),
@@ -69,6 +102,13 @@ function patchEraEntryWithScore(base: EraEntry, rawVal: unknown): EraEntry {
       stab: num('stab', base.stab),
       lit: num('lit', base.lit),
     };
+
+    if (avgOverride !== undefined) {
+      if (!hasAllFiveMetrics || Math.abs(computeFinalAverage(withMeta) - avgOverride) > 0.15) {
+        return shiftMetricsToTargetAvg(withMeta, avgOverride);
+      }
+    }
+    return withMeta;
   }
   return base;
 }
@@ -77,6 +117,7 @@ function mergeFactionsIntoModels(
   baseModels: ModelLane[],
   rawFactions: unknown,
   targetEraCount: number,
+  baselineOverall?: number,
 ): ModelLane[] {
   const cloned = baseModels.map((m) => ({
     ...m,
@@ -98,10 +139,20 @@ function mergeFactionsIntoModels(
       target.color = item.color.trim();
     }
 
+    const explicitFinal =
+      finNum(item.finalScore) ??
+      finNum(item.final_score) ??
+      finNum(item.overall) ??
+      finNum(item.score);
+
     if (Array.isArray(item.eras) && item.eras.length > 0) {
       target.eras = item.eras.map((rawEra, idx) =>
         patchEraEntryWithScore(target.eras[idx] ?? target.eras[0], rawEra),
       );
+      if (explicitFinal !== undefined && target.eras.length > 0) {
+        const lastIdx = target.eras.length - 1;
+        target.eras[lastIdx] = patchEraEntryWithScore(target.eras[lastIdx], explicitFinal);
+      }
     } else if (Array.isArray(item.scores) && item.scores.length > 0) {
       const scoresArr = item.scores as unknown[];
       target.eras = Array.from({ length: Math.max(targetEraCount, scoresArr.length) }, (_, idx) =>
@@ -110,8 +161,39 @@ function mergeFactionsIntoModels(
           scoresArr[idx] ?? scoresArr[scoresArr.length - 1],
         ),
       );
-    } else if (typeof item.score === 'number' && Number.isFinite(item.score)) {
-      target.eras = target.eras.map((e) => patchEraEntryWithScore(e, item.score));
+      if (explicitFinal !== undefined && target.eras.length > 0) {
+        const lastIdx = target.eras.length - 1;
+        target.eras[lastIdx] = patchEraEntryWithScore(target.eras[lastIdx], explicitFinal);
+      }
+    } else if (explicitFinal !== undefined) {
+      const count = Math.max(targetEraCount, target.eras.length, 2);
+      const startScore =
+        baselineOverall !== undefined
+          ? baselineOverall
+          : computeFinalAverage(target.eras[0]);
+      target.eras = Array.from({ length: count }, (_, idx) => {
+        const baseEra = target.eras[idx] ?? target.eras[target.eras.length - 1];
+        const t = count <= 1 ? 1 : idx / (count - 1);
+        const targetVal =
+          idx === 0
+            ? startScore
+            : idx === count - 1
+              ? explicitFinal
+              : Number((startScore + (explicitFinal - startScore) * t).toFixed(1));
+        return patchEraEntryWithScore(baseEra, targetVal);
+      });
+
+      const finalMetrics =
+        item.metrics && typeof item.metrics === 'object'
+          ? (item.metrics as Record<string, unknown>)
+          : null;
+      if (finalMetrics && target.eras.length > 0) {
+        const lastIdx = target.eras.length - 1;
+        target.eras[lastIdx] = patchEraEntryWithScore(target.eras[lastIdx], {
+          ...finalMetrics,
+          finalScore: explicitFinal,
+        });
+      }
     }
 
     if (Array.isArray(item.debateLines)) {
@@ -131,7 +213,7 @@ function mergeFactionsIntoModels(
       const id = canonicalFactionId(k);
       if (!id) continue;
       if (typeof v === 'number' && Number.isFinite(v)) {
-        applyItem(id, { score: v });
+        applyItem(id, { finalScore: v });
       } else if (v && typeof v === 'object') {
         applyItem(id, v as Record<string, unknown>);
       }
@@ -149,8 +231,8 @@ export interface ResolvedStoryPack {
 
 /**
  * Resolves a story_*.json payload (`shots` array or `{ region, baseline, factions, eras, shots }`)
- * so region (`"india"` vs `"west_bengal"`), era labels, baseline, and faction scores synchronize
- * atomically with the active 3D diorama instead of leaving stale West Bengal data behind.
+ * so region (`"india"` vs `"west_bengal"`), era labels, baseline.overall, and factions[].finalScore
+ * synchronize atomically with the 3D diorama, 3D lineup bars, CompactScoreboard, and Report Card.
  */
 export function resolveStoryPackFromJson(
   parsed: unknown,
@@ -196,15 +278,35 @@ export function resolveStoryPackFromJson(
         ? root.title.trim()
         : baseEpisode.episodeTitle;
 
+  const rawBaseline = root?.baseline ?? root?.startingBaseline;
+  let baselineOverall: number | undefined;
+  if (typeof rawBaseline === 'number' && Number.isFinite(rawBaseline)) {
+    baselineOverall = rawBaseline;
+  } else if (rawBaseline && typeof rawBaseline === 'object') {
+    const bObj = rawBaseline as Record<string, unknown>;
+    baselineOverall = extractAvgScore(bObj);
+    if (
+      baselineOverall === undefined &&
+      typeof bObj.econ === 'number' &&
+      typeof bObj.food === 'number' &&
+      typeof bObj.ind === 'number' &&
+      typeof bObj.stab === 'number' &&
+      typeof bObj.lit === 'number'
+    ) {
+      baselineOverall = Number(
+        ((bObj.econ + bObj.food + bObj.ind + bObj.stab + bObj.lit) / 5).toFixed(1),
+      );
+    }
+  }
+
   const rawFactions = root?.factions ?? root?.models;
   let models = rawFactions
-    ? mergeFactionsIntoModels(baseEpisode.models, rawFactions, customEras.length)
+    ? mergeFactionsIntoModels(baseEpisode.models, rawFactions, customEras.length, baselineOverall)
     : baseEpisode.models.map((m) => ({ ...m, eras: m.eras.map((e) => ({ ...e })) }));
 
   let turnZeroBaseline: (EraEntry & { label?: string }) | undefined =
     baseEpisode.turnZeroBaseline ?? targetRegion.startingBaseline;
 
-  const rawBaseline = root?.baseline ?? root?.startingBaseline;
   if (rawBaseline !== undefined) {
     if (typeof rawBaseline === 'number' && Number.isFinite(rawBaseline)) {
       turnZeroBaseline = patchEraEntryWithScore(targetRegion.startingBaseline, rawBaseline);
@@ -236,13 +338,12 @@ export function resolveStoryPackFromJson(
       }
 
       if (
+        baselineOverall !== undefined ||
         typeof bObj.econ === 'number' ||
         typeof bObj.food === 'number' ||
         typeof bObj.ind === 'number' ||
         typeof bObj.stab === 'number' ||
-        typeof bObj.lit === 'number' ||
-        typeof bObj.avg === 'number' ||
-        typeof bObj.score === 'number'
+        typeof bObj.lit === 'number'
       ) {
         const patchedBase = patchEraEntryWithScore(targetRegion.startingBaseline, bObj);
         turnZeroBaseline = {

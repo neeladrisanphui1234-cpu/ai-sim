@@ -106,21 +106,24 @@ export function ReportCardOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#06090f]/88 p-5"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#05080f]/86 p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Hidden Report Card Finale"
     >
-      {/* Editorial Archival Cream Scorecard (Covalence style) */}
-      <div className="modal-enter w-full max-w-6xl max-h-[90vh] flex flex-col rounded-2xl border border-[#d6cfc2] bg-[#f6f2e9] text-[#17191f] shadow-2xl overflow-hidden">
+      {/* Editorial Archival Cream Paper Dossier */}
+      <div className="modal-enter w-full max-w-6xl max-h-[90vh] flex flex-col rounded-2xl border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_24px_64px_rgba(0,0,0,0.72)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-8 pt-7 pb-5 border-b border-[#ddd5c7]">
+        <div className="flex items-start justify-between gap-4 px-8 pt-7 pb-5 border-b border-[#d6ccb8]">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.16em] text-[#6b655a] mb-1.5">
+            <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.16em] text-[#57534e] mb-1.5">
               <Award className="w-4 h-4 text-[#b45309]" />
-              <span>Final Evaluation · {finalEraLabel} · {episodeTitle}</span>
+              <span className="inline-block bg-[#facc15]/60 px-1.5 py-0.5 text-[#1c1917] font-bold">
+                Final Evaluation · {finalEraLabel}
+              </span>
+              <span>· {episodeTitle}</span>
             </div>
-            <h2 className="font-[var(--font-display)] text-2xl md:text-3xl font-extrabold tracking-tight text-[#12141a]">
+            <h2 className="font-[var(--font-display)] text-2xl md:text-3xl font-extrabold tracking-tight text-[#1c1917]">
               Hidden Report Card Finale
             </h2>
             <p className="text-sm italic text-[#57534e] mt-1">
@@ -173,7 +176,13 @@ export function ReportCardOverlay({
                     >
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-xs font-bold text-[#6b655a] w-7 tabular-nums">
+                          <span
+                            className={`font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 ${
+                              !isReal && idx === 0
+                                ? 'bg-[#facc15]/75 text-[#1c1917]'
+                                : 'text-[#6b655a] w-7'
+                            }`}
+                          >
                             {isReal ? 'EST' : `#${idx + 1}`}
                           </span>
                           <span
@@ -258,7 +267,13 @@ export function ReportCardOverlay({
                           {isReal ? 'Real History (Est.)' : model.name}
                         </span>
                       </div>
-                      <span className="font-mono text-xs font-bold text-[#57534e] tabular-nums">
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 ${
+                          !isReal && idx === 0
+                            ? 'bg-[#facc15]/70 text-[#1c1917]'
+                            : 'text-[#57534e]'
+                        }`}
+                      >
                         {isReal ? 'EST' : `#${idx + 1}`} · {avg.toFixed(1)}
                       </span>
                     </div>

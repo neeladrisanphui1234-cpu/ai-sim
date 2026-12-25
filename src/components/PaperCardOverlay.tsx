@@ -22,19 +22,20 @@ export function PaperCardOverlay({
   onClose,
 }: PaperCardOverlayProps) {
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 10);
-  const cardT = easeOutCubic(remap(t, 0.0, 0.42));
+  const cardT = easeOutCubic(remap(t, 0.0, 0.34));
 
   return (
     <div
       role="region"
       aria-label={`Paper Card: ${card.title}`}
       className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center px-6 py-8"
+      style={{ backgroundColor: `rgba(5, 8, 15, ${(0.42 * cardT).toFixed(3)})` }}
     >
       <div
-        className="pointer-events-auto relative w-full max-w-xl rounded-xl border border-[#d6cbb3] bg-[#f7f1e3] text-[#1c1917] shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-hidden"
+        className="pointer-events-auto relative w-full max-w-xl rounded-xl border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_24px_64px_rgba(0,0,0,0.72)] overflow-hidden"
         style={{
           opacity: cardT,
-          transform: `translate3d(0, ${lerp(18, 0, cardT).toFixed(2)}px, 0) rotate(${lerp(-1.5, -0.4, cardT).toFixed(3)}deg) scale(${lerp(0.96, 1, cardT).toFixed(4)})`,
+          transform: `translate3d(0, ${lerp(16, 0, cardT).toFixed(2)}px, 0) rotate(${lerp(-1.4, -0.35, cardT).toFixed(3)}deg) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
           backgroundImage:
             'repeating-linear-gradient(transparent, transparent 27px, rgba(120, 113, 108, 0.11) 28px)',
         }}
@@ -46,10 +47,10 @@ export function PaperCardOverlay({
         />
 
         {/* Header */}
-        <div className="px-7 pt-5 pb-3 flex items-start justify-between gap-4 border-b border-[#d6cbb3]/80 bg-[#f7f1e3]/90">
+        <div className="px-7 pt-5 pb-3 flex items-start justify-between gap-4 border-b border-[#d6ccb8] bg-[#f3ede0]/92">
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#78716c]">
+              <span className="inline-block bg-[#facc15]/60 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#1c1917]">
                 {card.badge ||
                   (card.variant === 'rule'
                     ? 'FIELD RULE'
@@ -60,10 +61,12 @@ export function PaperCardOverlay({
                         : 'REPORT CARD')}
               </span>
               {eraLabel && (
-                <span className="font-mono text-[10px] text-[#a8a29e]">· {eraLabel}</span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78716c]">
+                  · {eraLabel}
+                </span>
               )}
             </div>
-            <h3 className="mt-1 font-[var(--font-display)] text-2xl md:text-3xl font-extrabold tracking-tight text-[#1c1917] leading-tight">
+            <h3 className="mt-1.5 font-[var(--font-display)] text-2xl md:text-3xl font-extrabold tracking-tight text-[#1c1917] leading-tight">
               {card.title}
             </h3>
           </div>
@@ -89,7 +92,7 @@ export function PaperCardOverlay({
                 </p>
               )}
               {card.highlight && (
-                <div className="inline-flex items-center gap-2 rounded-md border border-[#b45309]/40 bg-[#fde68a]/65 px-3 py-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-[#78350f]">
+                <div className="inline-flex items-center gap-2 rounded-sm border border-[#ca8a04]/50 bg-[#facc15]/60 px-3 py-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-[#1c1917]">
                   {card.highlight}
                 </div>
               )}
@@ -108,7 +111,7 @@ export function PaperCardOverlay({
                     className="flex items-start gap-3 text-base md:text-lg font-semibold text-[#1c1917]"
                   >
                     <span
-                      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm"
+                      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-700 text-white shadow-sm"
                       style={{
                         opacity: checkAlpha,
                         transform: `scale(${lerp(0.4, 1, checkPopT).toFixed(4)}) rotate(${lerp(-12, 0, checkPopT).toFixed(2)}deg)`,
@@ -128,7 +131,7 @@ export function PaperCardOverlay({
               {(card.grades ?? []).slice(0, 4).map((g, idx) => (
                 <div
                   key={`${g.label}-${idx}`}
-                  className="flex items-center justify-between gap-4 rounded-lg border border-[#d6cbb3] bg-white/75 px-4 py-2.5"
+                  className="flex items-center justify-between gap-4 rounded-lg border border-[#d6ccb8] bg-[#faf6ee] px-4 py-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span

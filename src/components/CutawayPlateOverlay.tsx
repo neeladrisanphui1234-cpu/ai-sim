@@ -67,12 +67,12 @@ export function CutawayPlateOverlay({
     <div
       role="region"
       aria-label={plate.captionTag ?? 'Documentary Cutaway Plate'}
-      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-[#090b10]/88 p-4 sm:p-7 pb-20 sm:pb-24"
+      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-[#05080f]/86 p-4 sm:p-7 pb-20 sm:pb-24"
       style={{ opacity: frameOpacity }}
     >
       {/* Full-bleed Comic / Graphic-Novel Panel Frame */}
       <div
-        className="relative w-full h-full max-w-[1260px] max-h-[78vh] overflow-hidden rounded-[6px] border-[3px] border-[#0f172a] bg-[#161922] shadow-[0_28px_70px_rgba(0,0,0,0.85),0_0_0_2px_rgba(246,241,230,0.22)]"
+        className="relative w-full h-full max-w-[1260px] max-h-[78vh] overflow-hidden rounded-[6px] border-[3px] border-[#090e18] bg-[#161922] shadow-[0_24px_64px_rgba(0,0,0,0.82),0_0_0_1px_rgba(255,255,255,0.2)]"
         style={{
           transform: `scale(${frameScale.toFixed(4)})`,
           transformOrigin: 'center center',

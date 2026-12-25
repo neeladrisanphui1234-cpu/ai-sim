@@ -13,8 +13,7 @@ interface FlipCalendarBadgeProps {
  */
 export function FlipCalendarBadge({ calendar, shotElapsedSec }: FlipCalendarBadgeProps) {
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 1.0);
-  const posClass =
-    calendar.position === 'top-right' ? 'right-[20px] top-[20px]' : 'left-[20px] top-[20px]';
+  const isRight = calendar.position === 'top-right';
   const accent = calendar.accentColor || '#dc2626';
 
   const flipT = remap(t, 0.0, 0.48);
@@ -25,48 +24,55 @@ export function FlipCalendarBadge({ calendar, shotElapsedSec }: FlipCalendarBadg
   const opacity = lerp(0.25, 1, easeOutCubic(remap(t, 0.0, 0.22)));
 
   return (
-    <aside
-      role="status"
-      aria-label={`${calendar.month} ${calendar.day ?? ''} ${calendar.year}`}
-      className={`pointer-events-none absolute ${posClass} z-30 box-border w-[108px] max-w-[calc(100%-40px)] rounded-xl overflow-hidden border border-[#d6cbb3] bg-[#f7f1e3] text-[#1c1917] shadow-[0_14px_34px_rgba(0,0,0,0.58)]`}
-      style={{
-        transformOrigin: '50% 0%',
-        transform: `perspective(460px) rotateX(${angleDeg.toFixed(2)}deg)`,
-        opacity,
-      }}
+    <div
+      className="pointer-events-none fixed inset-0 z-30 box-border p-[24px]"
+      style={{ position: 'fixed', inset: 0, pointerEvents: 'none', padding: 24, boxSizing: 'border-box' }}
     >
-      {/* Top binding bar + rings */}
-      <div
-        className="px-2 py-1 flex items-center justify-center relative"
-        style={{ backgroundColor: accent }}
+      <aside
+        role="status"
+        aria-label={`${calendar.month} ${calendar.day ?? ''} ${calendar.year}`}
+        className="pointer-events-none absolute z-30 box-border w-[112px] max-w-[calc(100vw-48px)] rounded-xl overflow-hidden border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_24px_64px_rgba(0,0,0,0.72)]"
+        style={{
+          top: 24,
+          ...(isRight ? { right: 24 } : { left: 24 }),
+          transformOrigin: '50% 0%',
+          transform: `perspective(460px) rotateX(${angleDeg.toFixed(2)}deg)`,
+          opacity,
+        }}
       >
-        <span className="absolute left-2.5 top-1 h-1.5 w-1.5 rounded-full bg-white/75" />
-        <span className="absolute right-2.5 top-1 h-1.5 w-1.5 rounded-full bg-white/75" />
-        <span className="font-mono text-[10px] font-black uppercase tracking-[0.2em] text-white">
-          {calendar.month}
-        </span>
-      </div>
-
-      {/* Main date face */}
-      <div className="px-2.5 py-2 text-center bg-[#f7f1e3]">
-        {calendar.day !== undefined && (
-          <div className="font-[var(--font-display)] text-3xl font-black leading-none text-[#1c1917] tabular-nums">
-            {calendar.day}
-          </div>
-        )}
+        {/* Top binding bar + rings */}
         <div
-          className={`font-mono font-extrabold text-[#44403c] tabular-nums ${
-            calendar.day !== undefined ? 'text-xs mt-0.5' : 'text-2xl py-1'
-          }`}
+          className="px-2 py-1 flex items-center justify-center relative"
+          style={{ backgroundColor: accent }}
         >
-          {calendar.year}
+          <span className="absolute left-2.5 top-1 h-1.5 w-1.5 rounded-full bg-white/75" />
+          <span className="absolute right-2.5 top-1 h-1.5 w-1.5 rounded-full bg-white/75" />
+          <span className="font-mono text-[10px] font-black uppercase tracking-[0.2em] text-white">
+            {calendar.month}
+          </span>
         </div>
-        {calendar.eventLabel && (
-          <div className="mt-1 pt-1 border-t border-dashed border-[#d6cbb3] font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#57534e] leading-tight">
-            {calendar.eventLabel}
+
+        {/* Main date face */}
+        <div className="px-2.5 py-2 text-center bg-[#f3ede0]">
+          {calendar.day !== undefined && (
+            <div className="font-[var(--font-display)] text-3xl font-black leading-none text-[#1c1917] tabular-nums">
+              {calendar.day}
+            </div>
+          )}
+          <div
+            className={`font-mono font-extrabold text-[#44403c] tabular-nums ${
+              calendar.day !== undefined ? 'text-xs mt-0.5' : 'text-2xl py-1'
+            }`}
+          >
+            {calendar.year}
           </div>
-        )}
-      </div>
-    </aside>
+          {calendar.eventLabel && (
+            <div className="mt-1 pt-1 border-t border-dashed border-[#d6cbb3] font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#57534e] leading-tight">
+              {calendar.eventLabel}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
   );
 }

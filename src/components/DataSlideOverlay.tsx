@@ -29,20 +29,20 @@ export function DataSlideOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-[25] flex flex-col justify-between bg-[#0f172a] text-slate-50 px-8 py-10 md:px-16 md:py-12 overflow-hidden"
+      className="fixed inset-0 z-[25] flex flex-col justify-between bg-[#05080f] text-slate-50 px-8 py-10 md:px-16 md:py-12 overflow-hidden"
       role="region"
       aria-label={`Data Slide: ${slide.title}`}
       style={{
         opacity: fadeIn,
         backgroundImage:
-          'linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px)',
-        backgroundSize: '48px 48px',
+          'radial-gradient(ellipse 72% 62% at 50% 42%, rgba(11, 18, 32, 0.92) 0%, rgba(5, 8, 15, 0.98) 80%), linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px)',
+        backgroundSize: '100% 100%, 48px 48px, 48px 48px',
       }}
     >
       {/* Top shot progress hairline driven by shotProgress */}
-      <div className="pointer-events-none absolute top-0 left-0 right-0 h-[3px] bg-slate-800/80">
+      <div className="pointer-events-none absolute top-0 left-0 right-0 h-[3px] bg-white/10">
         <div
-          className="h-full w-full origin-left bg-gradient-to-r from-amber-300 via-sky-400 to-emerald-400"
+          className="h-full w-full origin-left bg-gradient-to-r from-[#facc15] via-sky-400 to-emerald-400"
           style={{ transform: `scaleX(${p.toFixed(4)})` }}
         />
       </div>
@@ -51,7 +51,7 @@ export function DataSlideOverlay({
       <div className="max-w-6xl w-full mx-auto flex items-start justify-between gap-6">
         <div className="space-y-2">
           {eraLabel && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">
+            <div className="inline-flex items-center gap-2 rounded-[4px] border border-[#facc15]/35 bg-[#facc15]/12 px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-[#facc15]">
               {eraLabel}
             </div>
           )}

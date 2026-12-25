@@ -28,48 +28,61 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
   const replyPopT = easeOutBack(remap(t, replyThreshold, replyThreshold + 0.28));
   const replyAlpha = clamp01(remap(t, replyThreshold, replyThreshold + 0.14));
 
-  const sideClass = chat.side === 'left' ? 'left-[24px]' : 'right-[24px]';
+  const isLeft = chat.side === 'left';
   const accent = chat.accentColor || '#38bdf8';
 
   return (
-    <aside
-      role="note"
-      aria-label={`Dialogue: ${chat.sender} and ${chat.responder}`}
-      className={`pointer-events-none absolute ${sideClass} bottom-[96px] z-30 box-border w-[min(380px,calc(100%-48px))] max-w-[380px] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 shadow-[0_22px_55px_rgba(0,0,0,0.65)] overflow-hidden`}
-      style={{
-        opacity: cardT,
-        transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.98, 1, cardT).toFixed(4)})`,
-      }}
+    <div
+      className="pointer-events-none fixed inset-0 z-30 box-border p-[24px]"
+      style={{ position: 'fixed', inset: 0, pointerEvents: 'none', padding: 24, boxSizing: 'border-box' }}
     >
-      {/* Phone header strip */}
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-800 bg-slate-950/65">
-        <div className="flex items-center gap-2">
-          <span
-            className="h-2 w-2 rounded-full shrink-0"
-            style={{ backgroundColor: accent }}
-          />
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
-            {chat.channelLabel || 'DISPATCH'}
+      <aside
+        role="note"
+        aria-label={`Dialogue: ${chat.sender} and ${chat.responder}`}
+        className="pointer-events-none absolute z-30 box-border rounded-2xl border border-white/14 bg-[#090e18]/92 backdrop-blur-[12px] overflow-hidden"
+        style={{
+          bottom: 96,
+          ...(isLeft ? { left: 32 } : { right: 32 }),
+          width: 'min(380px, calc(100vw - 64px))',
+          maxWidth: 'min(380px, calc(100vw - 64px))',
+          opacity: cardT,
+          transformOrigin: isLeft ? 'left bottom' : 'right bottom',
+          transform: `scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
+          boxShadow: `inset 0 1px 0 ${accent}77, 0 24px 64px rgba(0, 0, 0, 0.72)`,
+        }}
+      >
+        {/* Phone header strip */}
+        <div
+          className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-[#05080f]/78"
+          style={{ borderTop: `2px solid ${accent}` }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="h-2 w-2 rounded-sm shrink-0"
+              style={{ backgroundColor: accent }}
+            />
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-slate-200 truncate">
+              {chat.channelLabel || 'LIVE DISPATCH'}
+            </span>
+          </div>
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-slate-400 shrink-0">
+            {chat.timestamp || 'LIVE'}
           </span>
         </div>
-        <span className="font-mono text-[9.5px] text-slate-500">
-          {chat.timestamp || 'LIVE'}
-        </span>
-      </div>
 
-      {/* Messages */}
-      <div className="p-3.5 space-y-2.5">
-        {/* Incoming message (0.0s+) */}
-        <div
-          className="flex flex-col items-start"
-          style={{
-            opacity: citizenT,
-            transform: `translate3d(${lerp(-10, 0, citizenT).toFixed(2)}px, ${lerp(6, 0, citizenT).toFixed(2)}px, 0)`,
-          }}
-        >
-          <span className="mb-1 px-1 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
-            {chat.sender}
-          </span>
+        {/* Messages */}
+        <div className="p-3.5 space-y-2.5">
+          {/* Incoming message (0.0s+) */}
+          <div
+            className="flex flex-col items-start"
+            style={{
+              opacity: citizenT,
+              transform: `translate3d(0, ${lerp(6, 0, citizenT).toFixed(2)}px, 0)`,
+            }}
+          >
+            <span className="mb-1 px-1 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              {chat.sender}
+            </span>
           <div className="max-w-[88%] rounded-2xl rounded-tl-sm bg-slate-800 border border-slate-700/80 px-3.5 py-2 text-[13px] font-medium text-slate-100 leading-snug shadow-sm">
             {chat.prompt}
           </div>
@@ -132,5 +145,6 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
         )}
       </div>
     </aside>
+    </div>
   );
 }

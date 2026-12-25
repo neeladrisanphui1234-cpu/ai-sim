@@ -13,16 +13,16 @@ export function createAtmosphereDome(
 ): AtmosphereDome {
   const calmTop =
     preset === 'dusk'
-      ? new THREE.Color(0x0c1428)
+      ? new THREE.Color(0x090e1a)
       : preset === 'tactical'
-        ? new THREE.Color(0x070d19)
-        : new THREE.Color(0x050914);
+        ? new THREE.Color(0x05080f)
+        : new THREE.Color(0x05080f);
   const calmHorizon =
     preset === 'dusk'
-      ? new THREE.Color(0xc26d3a)
+      ? new THREE.Color(0x9a5429)
       : preset === 'tactical'
-        ? new THREE.Color(0x16243d)
-        : new THREE.Color(0x101c33);
+        ? new THREE.Color(0x0d1629)
+        : new THREE.Color(0x0b1220);
   const crisisHorizon = new THREE.Color(0x4a1420);
   const crisisTop = new THREE.Color(0x0d0912);
 
@@ -67,13 +67,13 @@ export function createAtmosphereDome(
         float skyMix = smoothstep(0.47 + drift, 0.86, h);
         vec3 col = mix(horCol, topCol, skyMix);
 
-        // Deep navy-slate radial horizon glow behind the diorama set
-        vec3 rimTint = mix(vec3(0.72, 0.18, 0.2), vec3(0.18, 0.34, 0.62), uCalmStrength);
-        col += rimTint * horizonBand * (0.14 + 0.22 * clamp(radialCenter, 0.0, 1.0));
+        // Deep obsidian-navy radial spotlight glow behind the diorama set
+        vec3 rimTint = mix(vec3(0.72, 0.16, 0.18), vec3(0.14, 0.28, 0.54), uCalmStrength);
+        col += rimTint * horizonBand * (0.12 + 0.20 * clamp(radialCenter, 0.0, 1.0));
 
-        // Smoothly ground below-horizon hemisphere into tabletop fog tone
+        // Smoothly ground below-horizon hemisphere into obsidian tabletop fog tone
         float belowFade = 1.0 - smoothstep(0.36, 0.50, h);
-        vec3 floorBase = mix(vec3(0.08, 0.04, 0.06), vec3(0.028, 0.043, 0.082), uCalmStrength);
+        vec3 floorBase = mix(vec3(0.06, 0.025, 0.04), vec3(0.0196, 0.031, 0.059), uCalmStrength);
         col = mix(col, floorBase, belowFade);
 
         gl_FragColor = vec4(col, 1.0);
@@ -171,7 +171,7 @@ export function drawDynamicCalloutPill(
     const w = canvas.width;
     ctx.clearRect(0, 0, w, h);
 
-    const bg = isCrisis ? 'rgba(45, 10, 16, 0.86)' : 'rgba(8, 13, 25, 0.84)';
+    const bg = isCrisis ? 'rgba(34, 8, 13, 0.90)' : 'rgba(9, 14, 24, 0.90)';
     const border = isCrisis ? '#ef4444' : accentColor;
 
     const padX = 5;
@@ -183,6 +183,14 @@ export function drawDynamicCalloutPill(
     ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = border;
+    ctx.stroke();
+
+    // Specular 1px top highlight inside pill
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(padX + r, padY + 1.5);
+    ctx.lineTo(w - padX - r, padY + 1.5);
     ctx.stroke();
 
     // Subtle crisp 1px dot indicator on left
@@ -216,7 +224,7 @@ export function drawDynamicCalloutPill(
   const w = canvas.width;
   ctx.clearRect(0, 0, w, h);
 
-  const bg = isCrisis ? 'rgba(69, 10, 14, 0.95)' : 'rgba(11, 18, 32, 0.94)';
+  const bg = isCrisis ? 'rgba(42, 8, 12, 0.95)' : 'rgba(9, 14, 24, 0.95)';
   const border = isCrisis ? '#ef4444' : accentColor;
 
   const padX = 10;
@@ -225,8 +233,16 @@ export function drawDynamicCalloutPill(
   ctx.roundRect(padX, padY, w - padX * 2, h - padY * 2, 16);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3.5;
   ctx.strokeStyle = border;
+  ctx.stroke();
+
+  // Top edge specular highlight
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(padX + 16, padY + 2);
+  ctx.lineTo(w - padX - 16, padY + 2);
   ctx.stroke();
 
   // Left accent bar

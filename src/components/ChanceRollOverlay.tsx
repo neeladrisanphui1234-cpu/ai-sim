@@ -13,12 +13,17 @@ const LAND_THRESHOLD = 0.62;
  * Big horizontal green/red probability bar with marker gliding smoothly to target
  * along eased shotProgress, revealing IT WORKS / MISS / BACKFIRE stamp once landed.
  */
-export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps) {
+export function ChanceRollOverlay({
+  roll,
+  shotProgress,
+  shotElapsedSec,
+}: ChanceRollOverlayProps) {
   const p = clamp01(shotProgress ?? 1);
+  const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 10);
   const successPct = Math.max(2, Math.min(98, roll.successPct));
   const rollValue = Math.max(0, Math.min(100, roll.rollValue));
 
-  const cardT = easeOutCubic(remap(p, 0.0, 0.12));
+  const cardT = easeOutCubic(Math.max(remap(p, 0.0, 0.12), clamp01(t / 0.28)));
   const glideT = easeOutCubic(remap(p, 0.08, LAND_THRESHOLD));
   const markerPct = rollValue * glideT;
   const shownRoll = Math.round(markerPct);
@@ -50,21 +55,22 @@ export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps
     <div
       role="region"
       aria-label={`Chance Roll: ${roll.title} (${label})`}
-      className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-30 box-border flex justify-center px-[20px]"
+      className="pointer-events-none fixed inset-0 z-30 box-border flex items-center justify-center px-[20px]"
+      style={{ backgroundColor: `rgba(5, 8, 15, ${(0.42 * cardT).toFixed(3)})` }}
     >
       <div
-        className="relative w-full max-w-xl rounded-2xl border border-slate-700/85 bg-[#0f172a]/95 px-6 py-5 shadow-[0_26px_70px_rgba(0,0,0,0.7)]"
+        className="relative w-full max-w-xl rounded-2xl border border-white/14 bg-[#090e18]/92 backdrop-blur-[12px] px-6 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_64px_rgba(0,0,0,0.72)]"
         style={{
           opacity: cardT,
-          transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.98, 1, cardT).toFixed(4)})`,
+          transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
         }}
       >
         <div className="flex items-baseline justify-between gap-4 mb-3">
           <div>
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#facc15]">
               CHANCE ROLL
             </div>
-            <h3 className="font-[var(--font-display)] text-xl md:text-2xl font-extrabold text-white leading-tight">
+            <h3 className="font-[var(--font-display)] text-xl md:text-2xl font-extrabold text-white leading-tight mt-0.5">
               {roll.title}
             </h3>
           </div>
@@ -74,7 +80,7 @@ export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps
         </div>
 
         {/* Horizontal green / red split probability bar */}
-        <div className="relative h-10 w-full rounded-xl overflow-hidden border border-slate-600/80 bg-slate-900 flex">
+        <div className="relative h-10 w-full rounded-xl overflow-hidden border border-white/15 bg-[#05080f] flex">
           <div
             className="h-full bg-gradient-to-r from-emerald-600 to-emerald-400 flex items-center justify-start px-3"
             style={{ width: `${successPct}%` }}
@@ -108,7 +114,7 @@ export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps
 
         {showStamp && (
           <div
-            className="absolute top-2 right-3 rounded-md border-[3px] px-3.5 py-1 font-[var(--font-display)] text-lg md:text-xl font-black uppercase tracking-[0.12em] bg-[#0f172a]/95 shadow-2xl"
+            className="absolute top-2 right-3 rounded-md border-[3px] px-3.5 py-1 font-[var(--font-display)] text-lg md:text-xl font-black uppercase tracking-[0.12em] bg-[#090e18]/95 shadow-[0_18px_42px_rgba(0,0,0,0.75)]"
             style={{
               borderColor: stampColor,
               color: stampColor,

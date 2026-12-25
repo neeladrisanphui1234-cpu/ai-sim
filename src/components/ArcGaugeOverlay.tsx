@@ -76,28 +76,29 @@ export function ArcGaugeOverlay({ gauge, shotProgress }: ArcGaugeOverlayProps) {
   const posClass = isCenter
     ? 'left-1/2 top-1/2'
     : gauge.position === 'top-left'
-      ? 'left-[20px] top-[20px]'
-      : 'right-[20px] top-[20px]';
+      ? 'left-[24px] top-[24px]'
+      : 'right-[24px] top-[24px]';
 
   return (
     <aside
       role="region"
       aria-label={`${gauge.label}: ${gauge.value}`}
-      className={`pointer-events-none absolute ${posClass} z-30 box-border w-[min(240px,calc(100%-40px))] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 px-4 pt-3 pb-3.5 shadow-[0_18px_45px_rgba(0,0,0,0.6)]`}
+      className={`pointer-events-none absolute ${posClass} z-30 box-border w-[min(248px,calc(100vw-48px))] rounded-2xl border border-white/14 bg-[#090e18]/92 backdrop-blur-[12px] px-4 pt-3 pb-3.5`}
       style={{
         opacity: cardT,
+        boxShadow: `inset 0 1px 0 ${accent}77, 0 24px 64px rgba(0, 0, 0, 0.72)`,
         transform: isCenter
-          ? `translate3d(-50%, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`
-          : `translate3d(0, ${lerp(8, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,
+          ? `translate3d(-50%, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.94, 1, cardT).toFixed(4)})`
+          : `translate3d(0, ${lerp(8, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
       }}
     >
       <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300 whitespace-nowrap">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300 whitespace-nowrap">
           {gauge.label}
         </span>
         {deltaText && (
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-extrabold tabular-nums ${
+            className={`rounded-[4px] border px-2 py-0.5 font-mono text-[10.5px] font-extrabold tabular-nums ${
               (deltaNum ?? 0) >= 0
                 ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
                 : 'border-rose-400/60 bg-rose-500/20 text-rose-200'

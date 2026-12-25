@@ -65,6 +65,41 @@ function buildQuadArc(ev: MapEventArrowArc) {
   };
 }
 
+const PLACEMENT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0, -7.2],
+  [0, 7.2],
+  [-12, -5.8],
+  [12, -5.8],
+  [-12, 5.8],
+  [12, 5.8],
+  [0, -13.2],
+  [0, 13.2],
+  [-18, 0],
+  [18, 0],
+  [-16, -11],
+  [16, -11],
+  [-16, 11],
+  [16, 11],
+  [0, -19],
+  [0, 19],
+];
+
+interface PlacedBox {
+  x: number;
+  y: number;
+  halfW: number;
+  halfH: number;
+}
+
+function overlapArea(a: PlacedBox, b: PlacedBox, padX: number, padY: number): number {
+  const ox = a.halfW + b.halfW + padX - Math.abs(a.x - b.x);
+  if (ox <= 0) return 0;
+  const oy = a.halfH + b.halfH + padY - Math.abs(a.y - b.y);
+  if (oy <= 0) return 0;
+  return ox * oy;
+}
+
 /**
  * Lightweight, seek-synced 2D SVG Map-Event Overlay driven strictly by shotProgress (0..1).
  * Supports pulse_ring, arrow_arc, region_highlight, and pin_pop in normalized 0..100 coordinates.
@@ -76,6 +111,70 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
   const masterIn = easeOutCubic(remap(p, 0.0, 0.08));
   const masterOut = 1 - easeOutCubic(remap(p, 0.94, 1.0));
   const layerOpacity = masterIn * (p > 0.94 ? masterOut : 1);
+
+  // Precompute arcs & de-crowded label coordinates deterministically (never alters arrow_arc curves)
+  const precomputedArcs = new Map<number, ReturnType<typeof buildQuadArc>>();
+  const resolvedLabels = new Map<number, { x: number; y: number }>();
+  const placedBoxes: PlacedBox[] = [];
+  const PAD_X = 2.4;
+  const PAD_Y = 2.2;
+
+  const placeLabel = (idx: number, idealX: number, idealY: number, halfW: number, halfH: number) => {
+    let bestX = clampLabelX(idealX, halfW);
+    let bestY = clampLabelY(idealY);
+    let bestScore = Infinity;
+
+    for (const [dx, dy] of PLACEMENT_OFFSETS) {
+      const cx = clampLabelX(idealX + dx, halfW);
+      const cy = clampLabelY(idealY + dy);
+      const cand: PlacedBox = { x: cx, y: cy, halfW, halfH };
+      let penalty = 0;
+      for (const box of placedBoxes) {
+        penalty += overlapArea(cand, box, PAD_X, PAD_Y);
+      }
+      if (penalty === 0) {
+        bestX = cx;
+        bestY = cy;
+        bestScore = 0;
+        break;
+      }
+      if (penalty < bestScore) {
+        bestScore = penalty;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+
+    placedBoxes.push({ x: bestX, y: bestY, halfW, halfH });
+    resolvedLabels.set(idx, { x: bestX, y: bestY });
+  };
+
+  mapEvent.events.forEach((ev, idx) => {
+    if (ev.kind === 'arrow_arc') {
+      const arc = buildQuadArc(ev);
+      precomputedArcs.set(idx, arc);
+      if (ev.label) {
+        const mid = arc.evalPt(0.5);
+        placeLabel(idx, mid.x, mid.y - 3.6, Math.max(6.5, ev.label.length * 1.1), 2.25);
+      }
+    } else if (ev.kind === 'region_highlight' && ev.label) {
+      let cx = sx(ev.x ?? 50);
+      let cy = sy(ev.y ?? 50);
+      if (ev.points && ev.points.length >= 3) {
+        const scaled = ev.points.map(([px, py]) => [sx(px), sy(py)] as const);
+        cx = scaled.reduce((acc, pt) => acc + pt[0], 0) / scaled.length;
+        cy = scaled.reduce((acc, pt) => acc + pt[1], 0) / scaled.length;
+      }
+      placeLabel(idx, cx, cy, Math.max(7, ev.label.length * 1.15), 2.35);
+    } else if (ev.kind === 'pulse_ring' && ev.label) {
+      placeLabel(idx, sx(ev.x), sy(ev.y) - 4.4, Math.max(6.8, ev.label.length * 1.15), 2.35);
+    } else if (ev.kind === 'pin_pop' && ev.label) {
+      const cx = sx(ev.x);
+      const cy = sy(ev.y);
+      const idealY = cy - 10.4 < 4.5 ? cy + 5.2 : cy - 10.4;
+      placeLabel(idx, cx, idealY, Math.max(6.2, ev.label.length * 1.15), 2.3);
+    }
+  });
 
   return (
     <div
@@ -149,8 +248,9 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
               )}
               {ev.label && (() => {
                 const halfW = Math.max(7, ev.label.length * 1.15);
-                const lx = clampLabelX(cx, halfW);
-                const ly = clampLabelY(cy);
+                const resolved = resolvedLabels.get(idx);
+                const lx = resolved ? resolved.x : clampLabelX(cx, halfW);
+                const ly = resolved ? resolved.y : clampLabelY(cy);
                 return (
                 <g transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}>
                   <rect
@@ -187,7 +287,7 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
         {mapEvent.events.map((ev, idx) => {
           if (ev.kind !== 'arrow_arc') return null;
           const color = ev.color || '#38bdf8';
-          const arc = buildQuadArc(ev);
+          const arc = precomputedArcs.get(idx) ?? buildQuadArc(ev);
           const delay = Math.min(0.24, idx * 0.06);
           const drawT = easeOutCubic(remap(p, 0.06 + delay, 0.68 + delay));
           if (drawT <= 0.005) return null;
@@ -253,8 +353,9 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
               {/* Optional midpoint label */}
               {ev.label && labelAlpha > 0.02 && (() => {
                 const halfW = Math.max(6.5, ev.label.length * 1.1);
-                const lx = clampLabelX(mid.x, halfW);
-                const ly = clampLabelY(mid.y - 3.6);
+                const resolved = resolvedLabels.get(idx);
+                const lx = resolved ? resolved.x : clampLabelX(mid.x, halfW);
+                const ly = resolved ? resolved.y : clampLabelY(mid.y - 3.6);
                 return (
                 <g
                   transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}
@@ -334,8 +435,9 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
               {ev.label && labelAlpha > 0.02 && (() => {
                 const halfW = Math.max(6.8, ev.label.length * 1.15);
-                const lx = clampLabelX(cx, halfW);
-                const ly = clampLabelY(cy - 4.4);
+                const resolved = resolvedLabels.get(idx);
+                const lx = resolved ? resolved.x : clampLabelX(cx, halfW);
+                const ly = resolved ? resolved.y : clampLabelY(cy - 4.4);
                 return (
                 <g
                   transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}
@@ -401,10 +503,17 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
               {ev.label && (() => {
                 const halfW = Math.max(6.2, ev.label.length * 1.15);
+                const resolved = resolvedLabels.get(idx);
                 const maxLocalX = VB_W - cx - halfW - 3;
                 const minLocalX = 3 + halfW - cx;
-                const lx = Math.max(minLocalX, Math.min(maxLocalX, 0));
-                const ly = cy - 10.4 < 4.5 ? 5.2 : -10.4;
+                const lx = resolved
+                  ? Math.max(minLocalX, Math.min(maxLocalX, resolved.x - cx))
+                  : Math.max(minLocalX, Math.min(maxLocalX, 0));
+                const ly = resolved
+                  ? resolved.y - cy
+                  : cy - 10.4 < 4.5
+                    ? 5.2
+                    : -10.4;
                 return (
                 <g transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}>
                   <rect

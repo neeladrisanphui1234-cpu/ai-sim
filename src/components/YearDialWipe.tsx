@@ -18,7 +18,7 @@ export function YearDialWipe({
   year,
   title,
   subtitle,
-  color = '#0f172a',
+  color = '#05080f',
   shotProgress,
 }: YearDialWipeProps) {
   const p = clamp01(shotProgress ?? 0.5);
@@ -35,7 +35,7 @@ export function YearDialWipe({
   const titleOut = easeInOutCubic(remap(p, 0.74, 0.94));
   const titleOpacity = p < 0.74 ? titleIn : 1 - titleOut;
   const titleY = p < 0.74 ? lerp(14, 0, titleIn) : lerp(0, -10, titleOut);
-  const titleScale = p < 0.74 ? lerp(0.92, 1, titleIn) : lerp(1, 1.03, titleOut);
+  const titleScale = p < 0.74 ? lerp(0.94, 1, titleIn) : lerp(1, 1.03, titleOut);
 
   const ringScale = isClosing ? lerp(1, 0.88, closeT) : lerp(0.82, 1, openT);
   const ringRotDeg = p * 36;
@@ -47,6 +47,8 @@ export function YearDialWipe({
       className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center"
       style={{
         backgroundColor: color,
+        backgroundImage:
+          'radial-gradient(ellipse 68% 58% at 50% 44%, rgba(11, 18, 32, 0.85) 0%, rgba(5, 8, 15, 0.92) 82%)',
         clipPath: `circle(${radiusPct.toFixed(2)}% at 50% 50%)`,
         opacity: backdropOpacity,
       }}
@@ -54,14 +56,14 @@ export function YearDialWipe({
       {/* Subtle concentric hairline dial rings */}
       <div
         aria-hidden="true"
-        className="absolute w-[340px] h-[340px] md:w-[460px] md:h-[460px] rounded-full border border-white/12"
+        className="absolute w-[340px] h-[340px] md:w-[460px] md:h-[460px] rounded-full border border-white/14"
         style={{
           transform: `scale(${ringScale.toFixed(4)}) rotate(${ringRotDeg.toFixed(2)}deg)`,
         }}
       />
       <div
         aria-hidden="true"
-        className="absolute w-[240px] h-[240px] md:w-[320px] md:h-[320px] rounded-full border border-dashed border-amber-300/30"
+        className="absolute w-[240px] h-[240px] md:w-[320px] md:h-[320px] rounded-full border border-dashed border-[#facc15]/35"
         style={{
           transform: `scale(${ringScale.toFixed(4)}) rotate(${(-ringRotDeg * 1.35).toFixed(2)}deg)`,
         }}
@@ -74,7 +76,7 @@ export function YearDialWipe({
           transform: `translate3d(0, ${titleY.toFixed(2)}px, 0) scale(${titleScale.toFixed(4)})`,
         }}
       >
-        <div className="font-mono text-6xl md:text-8xl font-black tracking-tight text-amber-300 tabular-nums leading-none drop-shadow-lg">
+        <div className="font-mono text-6xl md:text-8xl font-black tracking-tight text-[#facc15] tabular-nums leading-none drop-shadow-[0_12px_36px_rgba(0,0,0,0.85)]">
           {year}
         </div>
         <div className="mt-3 font-[var(--font-display)] text-2xl md:text-4xl font-extrabold tracking-tight text-white uppercase leading-tight">

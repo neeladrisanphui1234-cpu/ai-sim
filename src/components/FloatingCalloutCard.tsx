@@ -19,20 +19,20 @@ export function FloatingCalloutCard({ callout, shotElapsedSec }: FloatingCallout
 
   return (
     <aside
-      className="pointer-events-none absolute right-[20px] top-[42%] z-30 box-border w-[min(240px,calc(100%-40px))] rounded-xl border border-slate-600/80 bg-[#0f172a]/92 backdrop-blur-[2px] px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
+      className="pointer-events-none absolute right-[24px] top-[42%] z-30 box-border w-[min(248px,calc(100vw-48px))] rounded-2xl border border-white/14 bg-[#090e18]/92 backdrop-blur-[12px] px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_64px_rgba(0,0,0,0.72)]"
       style={{
         opacity: cardT,
-        transform: `translate3d(0, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,
+        transform: `translate3d(0, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
       }}
       role="note"
       aria-label={callout.title}
     >
-      <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-700/70">
+      <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
         <h4 className="font-[var(--font-display)] text-sm font-bold text-white leading-snug">
           {callout.title}
         </h4>
         {callout.badge && (
-          <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-amber-200 whitespace-nowrap">
+          <span className="shrink-0 rounded-[4px] border border-[#facc15]/45 bg-[#facc15]/14 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#facc15] whitespace-nowrap">
             {callout.badge}
           </span>
         )}
