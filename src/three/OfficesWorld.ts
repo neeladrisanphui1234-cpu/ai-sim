@@ -70,6 +70,7 @@ export class OfficesWorld {
       keyLight = new THREE.DirectionalLight(0xffffff, baseKeyIntensity);
       keyLight.position.set(2.5, 4, 3);
       keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
       scene.add(keyLight);
 
       const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
@@ -335,12 +336,18 @@ export class OfficesWorld {
     elapsed: number,
     delta = 0.016,
     speakerFocus: CameraFocus = 'all',
+    shotProgress: number | null = null,
   ): void {
     const safeW = Math.max(3, Math.floor(Number.isFinite(width) ? width : 1280));
     const safeH = Math.max(1, Math.floor(Number.isFinite(height) ? height : 720));
-    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0.016;
+    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.05) : 0.016;
     const panelCount = Math.max(1, this.panels.length);
     const subW = Math.max(1, Math.floor(safeW / panelCount));
+    const clampedP =
+      shotProgress !== null && Number.isFinite(shotProgress)
+        ? THREE.MathUtils.clamp(shotProgress, 0, 1)
+        : 0;
+    const shotEaseOut = 1 - Math.pow(1 - clampedP, 3);
 
     renderer.setScissorTest(true);
     try {
@@ -360,14 +367,11 @@ export class OfficesWorld {
         panel.camera.updateProjectionMatrix();
 
         const isActiveSpeaker = hasSpeaker && panel.id === speakerFocus;
-        const targetZ = isActiveSpeaker ? 2.48 : hasSpeaker ? 4.15 : 3.6;
-        const targetY = isActiveSpeaker ? 1.38 : hasSpeaker ? 1.52 : 1.44;
+        const zoomOffset = shotProgress !== null && isActiveSpeaker ? -0.18 * shotEaseOut : 0;
+        const targetZ = (isActiveSpeaker ? 2.52 : hasSpeaker ? 4.15 : 3.6) + zoomOffset;
+        const targetY = isActiveSpeaker ? 1.38 - 0.04 * shotEaseOut : hasSpeaker ? 1.52 : 1.44;
         const targetDim = isActiveSpeaker ? 1.15 : hasSpeaker ? 0.38 : 1.0;
-        const targetLiftY = isActiveSpeaker
-          ? 0.09 + Math.sin(elapsed * 2.2) * 0.02
-          : hasSpeaker
-            ? -0.02
-            : 0;
+        const targetLiftY = isActiveSpeaker ? 0.09 : hasSpeaker ? -0.02 : 0;
         const targetScale = isActiveSpeaker ? 1.06 : hasSpeaker ? 0.96 : 1.0;
 
         panel.camZ = THREE.MathUtils.damp(panel.camZ, targetZ, 4.2, safeDelta);
@@ -387,16 +391,14 @@ export class OfficesWorld {
           panel.accentLight.intensity = panel.baseAccentIntensity * panel.dimFactor;
         }
 
-        // Gentle leader breathing & gimbal camera dolly
-        panel.leaderGroup.position.y = 0.58 + Math.sin(elapsed * 2.0 + idx * 1.3) * 0.025;
-        panel.halo.rotation.z = elapsed * 0.75;
-        panel.halo.rotation.y = elapsed * 0.55;
-        panel.coreMat.emissiveIntensity =
-          (isActiveSpeaker ? 1.65 : 1.2 + Math.sin(elapsed * 2.6 + idx) * 0.25) * panel.dimFactor;
+        // Steady leader pose + gentle aura spin
+        panel.leaderGroup.position.y = 0.58;
+        panel.halo.rotation.z = elapsed * 0.55;
+        panel.halo.rotation.y = elapsed * 0.4;
+        panel.coreMat.emissiveIntensity = (isActiveSpeaker ? 1.65 : 1.2) * panel.dimFactor;
 
-        const swayAmp = isActiveSpeaker ? 0.12 : 0.08;
-        const camX = Math.sin(elapsed * 0.42 + idx) * swayAmp;
-        const camY = panel.camY + Math.cos(elapsed * 0.33 + idx) * 0.03;
+        const camX = 0;
+        const camY = panel.camY;
         const camZ = panel.camZ;
         panel.camera.position.set(
           Number.isFinite(camX) ? camX : 0,

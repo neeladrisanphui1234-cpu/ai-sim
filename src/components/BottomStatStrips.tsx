@@ -91,9 +91,16 @@ export function BottomStatStrips({
                   className="w-2.5 h-2.5 rounded-sm shrink-0"
                   style={{ backgroundColor: model.color }}
                 />
-                <span className="font-[var(--font-display)] text-xs font-bold text-slate-50 truncate">
-                  {model.name}
-                </span>
+                <div className="min-w-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
+                  <span className="font-[var(--font-display)] text-xs font-bold text-slate-50 whitespace-nowrap">
+                    {model.name}
+                  </span>
+                  {model.doctrine && (
+                    <span className="hidden xl:inline text-[9.5px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                      {model.doctrine}
+                    </span>
+                  )}
+                </div>
                 <span className="font-mono text-[10px] font-bold text-slate-200 tabular-nums shrink-0">
                   {modelAvg.toFixed(1)}
                 </span>
@@ -152,7 +159,7 @@ export function BottomStatStrips({
                           m.key === 'stab' && isLowStab ? 'text-red-400' : 'text-slate-400'
                         }`}
                       />
-                      <span className="truncate">{m.label}</span>
+                      <span className="whitespace-nowrap">{m.label}</span>
                     </div>
                     <div className="flex items-center gap-1">
                       <div className="h-1.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
@@ -181,7 +188,7 @@ export function BottomStatStrips({
 
             {/* Era Decision Title + Compact Opposition / Underground Pressure Meter */}
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70">
-              <p className="text-xs font-semibold text-slate-200 truncate">
+              <p className="text-xs font-semibold text-slate-200 leading-snug">
                 {era.decision}
               </p>
               <div className="flex items-center gap-1.5 shrink-0">

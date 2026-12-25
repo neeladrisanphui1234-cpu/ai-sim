@@ -1,3 +1,4 @@
+import { RefObject } from 'react';
 import { ArrowRight, GitBranch, MapPin, MinusCircle, X } from 'lucide-react';
 import { ForkCueId } from '../types/episode';
 import { SilhouetteCutscene, SilhouetteSceneType } from './SilhouetteCutscene';
@@ -5,6 +6,7 @@ import { SilhouetteCutscene, SilhouetteSceneType } from './SilhouetteCutscene';
 interface ForkCueOverlayProps {
   cueId: ForkCueId;
   progress?: number;
+  progressBarRef?: RefObject<HTMLDivElement | null>;
   onClose?: () => void;
 }
 
@@ -72,11 +74,11 @@ const FORK_META: Record<
   },
 };
 
-export function ForkCueOverlay({ cueId, progress, onClose }: ForkCueOverlayProps) {
+export function ForkCueOverlay({ cueId, progress, progressBarRef, onClose }: ForkCueOverlayProps) {
   const meta = FORK_META[cueId];
   if (!meta) return null;
 
-  const pct =
+  const fallbackPct =
     typeof progress === 'number' && Number.isFinite(progress)
       ? Math.max(0, Math.min(1, progress))
       : 1;
@@ -92,11 +94,17 @@ export function ForkCueOverlay({ cueId, progress, onClose }: ForkCueOverlayProps
         className="pointer-events-auto relative overflow-hidden fork-card-enter rounded-2xl border bg-[#090f1d]/92 backdrop-blur-[2px] px-5 py-4 shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
         style={{ borderColor: `${meta.accent}99` }}
       >
-        {/* Thin shot progress bar synced to audio.currentTime */}
+        {/* Thin shot progress bar synced to audio.currentTime via DOM ref */}
         <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2.5px] bg-white/10">
           <div
+            ref={progressBarRef}
             className="h-full w-full origin-left"
-            style={{ backgroundColor: meta.accent, transform: `scaleX(${pct})` }}
+            style={{
+              backgroundColor: meta.accent,
+              transform: progressBarRef
+                ? 'scaleX(var(--shot-progress, 0))'
+                : `scaleX(${fallbackPct})`,
+            }}
           />
         </div>
         {/* Top Row: Eyebrow + Dismiss */}

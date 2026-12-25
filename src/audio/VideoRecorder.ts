@@ -35,7 +35,6 @@ export interface VideoRecorderMetadata {
 
 function pickSupportedVideoFormat(): { mimeType: string; ext: 'webm' } {
   const candidates = [
-    'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
     'video/webm',
   ];
@@ -232,7 +231,7 @@ export class CanvasVideoRecorder {
     this.recordedAtIso = new Date().toISOString();
 
     const options: MediaRecorderOptions = {
-      videoBitsPerSecond: 10_000_000,
+      videoBitsPerSecond: 4_500_000,
     };
     if (this.mimeType) {
       options.mimeType = this.mimeType;

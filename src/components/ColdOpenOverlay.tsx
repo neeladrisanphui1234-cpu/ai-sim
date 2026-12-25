@@ -47,7 +47,7 @@ export function ColdOpenOverlay({
 
     return (
       <div
-        className="pointer-events-none fixed inset-0 z-35 flex flex-col items-center justify-center pb-28 px-6 select-none"
+        className="pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center pb-28 px-6 select-none"
         aria-live="polite"
       >
         <div className="modal-enter flex flex-col items-center text-center max-w-4xl">
@@ -60,8 +60,10 @@ export function ColdOpenOverlay({
           >
             {isRewind ? (
               <RotateCcw
-                className="w-3.5 h-3.5 shrink-0 animate-spin"
-                style={{ animationDirection: 'reverse', animationDuration: '2.2s' }}
+                className="w-3.5 h-3.5 shrink-0"
+                style={{
+                  animation: 'spin 1.8s cubic-bezier(0.22, 1, 0.36, 1) 1 reverse forwards',
+                }}
               />
             ) : (
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

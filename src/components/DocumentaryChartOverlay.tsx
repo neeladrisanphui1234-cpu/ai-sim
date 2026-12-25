@@ -144,21 +144,21 @@ export function DocumentaryChartOverlay({
 
   return (
     <div
-      className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-25 w-[min(940px,94vw)] rounded-xl border border-slate-700/90 bg-[#0b101c]/95 shadow-2xl px-4 py-3 transition-all duration-300"
+      className="cutscene-crossfade pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-25 w-[min(940px,94vw)] rounded-xl border border-slate-700/90 bg-[#0b101c]/95 shadow-2xl px-4 py-3"
       role="region"
       aria-label="Documentary Data Chart"
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-800/90">
         <div className="min-w-0">
-          <h3 className="font-[var(--font-display)] text-sm font-bold text-white truncate">
+          <h3 className="font-[var(--font-display)] text-sm font-bold text-white leading-snug">
             {chartType === 'budget'
               ? `Budget Allocation · ${eraLabel}`
               : chartType === 'compare'
                 ? `Metrics & Era Delta · ${eraLabel}`
                 : `Cumulative Trajectory (${eras[0]?.split('–')[0] ?? '1947'} → ${eraLabel})`}
           </h3>
-          <p className="text-xs text-amber-200/90 truncate mt-0.5" title={oneLineContext}>
+          <p className="text-xs text-amber-200/90 leading-snug mt-0.5" title={oneLineContext}>
             {oneLineContext}
           </p>
         </div>
@@ -281,7 +281,7 @@ export function DocumentaryChartOverlay({
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
                   <Icon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="truncate">{metric.label}</span>
+                  <span className="whitespace-nowrap">{metric.label}</span>
                 </div>
                 {models.map((m) => {
                   const cur = m.eras[eraIndex]?.[metric.key] ?? 0;
@@ -290,7 +290,7 @@ export function DocumentaryChartOverlay({
                   return (
                     <div key={m.id} className="space-y-0.5">
                       <div className="flex items-center justify-between text-[11px] font-mono">
-                        <span className="font-semibold text-slate-300 truncate">
+                        <span className="font-semibold text-slate-300 whitespace-nowrap">
                           {m.name}
                         </span>
                         <span className="flex items-center gap-1 tabular-nums">

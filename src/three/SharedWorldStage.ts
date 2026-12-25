@@ -1663,7 +1663,7 @@ export class SharedWorldStage {
   }
 
   public update(delta: number, elapsed: number, aspect: number, speedMult = 1): void {
-    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0.016;
+    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.05) : 0.016;
     const safeAspect = Number.isFinite(aspect) && aspect > 0.01 ? aspect : 16 / 9;
     delta = safeDelta;
 
@@ -1716,7 +1716,8 @@ export class SharedWorldStage {
         2.8,
         delta,
       );
-      this.camTargetCurrent.lerp(this.camTargetTarget, Math.min(1, delta * 3.5));
+      const camAlpha = 1 - Math.exp(-3.5 * delta);
+      this.camTargetCurrent.lerp(this.camTargetTarget, camAlpha);
     }
 
     if (

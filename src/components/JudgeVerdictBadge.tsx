@@ -17,11 +17,11 @@ export function JudgeVerdictBadge({
   const anyHit = verdict.results.some((r) => !r.survived);
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-lg border border-slate-700/85 bg-[#0a0f1c]/95 px-3.5 py-1.5 shadow-xl max-w-[92%]">
+    <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-lg border border-slate-700/85 bg-[#0a0f1c]/95 px-3.5 py-1.5 shadow-xl max-w-[98%]">
       <button
         type="button"
         onClick={onOpenFate}
-        className="flex items-center gap-2 text-left min-w-0"
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-left min-w-0"
         title="View Fate Engine Verdict (D)"
       >
         <Dices
@@ -35,7 +35,7 @@ export function JudgeVerdictBadge({
         <span className="text-slate-600" aria-hidden="true">
           ·
         </span>
-        <div className="flex items-center gap-2.5 text-[11px] font-mono truncate">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono">
           {verdict.results.map((r) => (
             <span key={r.modelId} className="inline-flex items-center gap-1 whitespace-nowrap">
               <span

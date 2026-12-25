@@ -1,3 +1,4 @@
+import { RefObject } from 'react';
 import { BookOpen, Coins, Factory, Shield, TrendingUp, Wheat, X } from 'lucide-react';
 import { computeFinalAverage, ModelLane, SpotlightMetric } from '../types/episode';
 import { useRegion } from '../regions/RegionContext';
@@ -9,6 +10,7 @@ interface SpotlightZoomOverlayProps {
   eraIndex: number;
   isTurnZero?: boolean;
   progress?: number;
+  progressBarRef?: RefObject<HTMLDivElement | null>;
   onClose?: () => void;
 }
 
@@ -27,6 +29,7 @@ export function SpotlightZoomOverlay({
   eraIndex,
   isTurnZero = false,
   progress,
+  progressBarRef,
   onClose,
 }: SpotlightZoomOverlayProps) {
   const { region } = useRegion();
@@ -47,7 +50,7 @@ export function SpotlightZoomOverlay({
   const baselineAvg = region.startingBaseline.avg;
   const totalPts = eras.length + 1;
   const activePointIdx = isTurnZero ? 0 : eraIndex + 1;
-  const pct =
+  const fallbackPct =
     typeof progress === 'number' && Number.isFinite(progress)
       ? Math.max(0, Math.min(1, progress))
       : 1;
@@ -59,11 +62,16 @@ export function SpotlightZoomOverlay({
       aria-label={`Spotlight Focus: ${label}`}
     >
       <div className="spotlight-pop pointer-events-auto relative w-[min(760px,92vw)] overflow-hidden rounded-2xl border border-amber-400/55 bg-[#0b101d]/92 px-7 py-6 shadow-[0_0_60px_rgba(251,191,36,0.18)]">
-        {/* Thin shot progress bar synced to audio.currentTime */}
+        {/* Thin shot progress bar synced to audio.currentTime via DOM ref */}
         <div className="pointer-events-none absolute top-0 left-0 right-0 h-[3px] bg-white/10">
           <div
+            ref={progressBarRef}
             className="h-full w-full origin-left bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400"
-            style={{ transform: `scaleX(${pct})` }}
+            style={{
+              transform: progressBarRef
+                ? 'scaleX(var(--shot-progress, 0))'
+                : `scaleX(${fallbackPct})`,
+            }}
           />
         </div>
         <div className="flex items-center justify-between gap-3 mb-5">

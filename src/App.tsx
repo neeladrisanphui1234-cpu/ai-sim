@@ -6,10 +6,14 @@ import { WORLD_PRESETS } from './data/worldPresets';
 import { buildFateVerdictForEra, generateNewspaperEdition } from './data/fateEngine';
 import {
   CameraFocus,
+  DataSlideSpec,
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
+  FloatingCalloutSpec,
   ForkCueId,
+  HudMode,
+  LightingPreset,
   OverlayType,
   SpotlightMetric,
   StageMode,
@@ -20,7 +24,7 @@ import {
   WorldStyleMode,
   normalizeStoryShot,
 } from './types/episode';
-import { resolveRegionConfig } from './regions';
+import { getDefaultEpisodeForRegion, resolveRegionConfig } from './regions';
 import { RegionProvider, useRegion } from './regions/RegionContext';
 import { DioramaStage } from './three/DioramaStage';
 import { SharedWorldInspection } from './three/SharedWorldStage';
@@ -53,6 +57,9 @@ import { JudgeVerdictBadge } from './components/JudgeVerdictBadge';
 import { NewspaperSlamOverlay } from './components/NewspaperSlamOverlay';
 import { TerritoryInspectorCard } from './components/TerritoryInspectorCard';
 import { DocumentaryChartOverlay } from './components/DocumentaryChartOverlay';
+import { DataSlideOverlay } from './components/DataSlideOverlay';
+import { MinimalTopHud } from './components/MinimalTopHud';
+import { FloatingCalloutCard } from './components/FloatingCalloutCard';
 
 const MOVIE_STEP_DURATIONS_MS = [3500, 5000, 3000, 4000, 5000] as const;
 
@@ -127,12 +134,16 @@ function AppInner() {
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [cleanRecordMode, setCleanRecordMode] = useState(false);
   const [showMemo, setShowMemo] = useState(false);
-  const [eraProgress, setEraProgress] = useState(1);
+  const [isEraLock, setIsEraLock] = useState(false);
   const [activeSpotlightMetric, setActiveSpotlightMetric] =
     useState<SpotlightMetric | null>(null);
   const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
   const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
   const [activeCutscene, setActiveCutscene] = useState<StoryCutsceneSpec | null>(null);
+  const [activeDataSlide, setActiveDataSlide] = useState<DataSlideSpec | null>(null);
+  const [activeCallout, setActiveCallout] = useState<FloatingCalloutSpec | null>(null);
+  const [hudMode, setHudMode] = useState<HudMode>('full');
+  const [lightingPreset, setLightingPreset] = useState<LightingPreset>('dark');
   const [coldOpenShotMeta, setColdOpenShotMeta] = useState<{
     headline?: string;
     sub?: string;
@@ -165,9 +176,35 @@ function AppInner() {
     settled: boolean;
   } | null>(null);
   const [recordingTarget, setRecordingTarget] = useState<RecordModeTarget | null>(null);
-  const [recordingElapsedSec, setRecordingElapsedSec] = useState(0);
   const [voiceoverFileName, setVoiceoverFileName] = useState<string | null>(null);
   const [webglError, setWebglError] = useState(false);
+
+  const appRootRef = useRef<HTMLDivElement | null>(null);
+  const subtitleProgressBarRef = useRef<HTMLDivElement | null>(null);
+  const cutsceneProgressBarRef = useRef<HTMLDivElement | null>(null);
+  const spotlightProgressBarRef = useRef<HTMLDivElement | null>(null);
+  const forkProgressBarRef = useRef<HTMLDivElement | null>(null);
+  const recTimerTextRef = useRef<HTMLSpanElement | null>(null);
+  const syncShotProgressDom = useCallback((prog: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(prog) ? prog : 0));
+    const clampedStr = clamped.toFixed(4);
+    const scaleStr = `scaleX(${clampedStr})`;
+    if (appRootRef.current) {
+      appRootRef.current.style.setProperty('--shot-progress', clampedStr);
+    }
+    if (subtitleProgressBarRef.current) {
+      subtitleProgressBarRef.current.style.transform = scaleStr;
+    }
+    if (cutsceneProgressBarRef.current) {
+      cutsceneProgressBarRef.current.style.transform = scaleStr;
+    }
+    if (spotlightProgressBarRef.current) {
+      spotlightProgressBarRef.current.style.transform = scaleStr;
+    }
+    if (forkProgressBarRef.current) {
+      forkProgressBarRef.current.style.transform = scaleStr;
+    }
+  }, []);
 
   const availableWorldPresets = useMemo<WorldConfig[]>(() => {
     const epWc = episode.worldConfig;
@@ -702,16 +739,42 @@ function AppInner() {
         setActiveSpotlightMetric(shot.spotlightMetric ?? null);
         setActiveForkCue(shot.forkCue ?? null);
         setActiveCutscene(shot.cutscene ?? null);
+        setActiveDataSlide(shot.dataSlide ?? null);
+        setActiveCallout(shot.callout ?? null);
+        if (shot.hudMode) {
+          setHudMode(shot.hudMode);
+        }
+        if (shot.lightingPreset) {
+          setLightingPreset(shot.lightingPreset);
+          stageRef.current?.setLightingPreset(shot.lightingPreset);
+        }
         if (shot.familyId) {
           setActiveFamilyId(shot.familyId);
         }
-        setScriptCaption(shot.subtitle ?? shot.caption ?? null);
+        const hasDelayedText =
+          shot.textIn !== undefined &&
+          shot.tStart !== undefined &&
+          shot.textIn > shot.tStart + 0.05;
+        setShotTextVisible(!hasDelayedText);
+        const rawCaption = shot.subtitle ?? shot.caption ?? null;
+        setScriptCaption(!hasDelayedText ? rawCaption : null);
 
         if (shot.vignette && VIGNETTE_REGISTRY[shot.vignette]) {
           // Future-ready stub: keep active scene cleanly; reasoning_desk optionally toggles memo
           if (shot.vignette === 'reasoning_desk') {
             setShowMemo(true);
           }
+        } else if (
+          shot.mode === 'offices' ||
+          Boolean(shot.cutscene) ||
+          Boolean(shot.forkCue) ||
+          Boolean(shot.spotlightMetric) ||
+          Boolean(shot.dataSlide)
+        ) {
+          setShowMemo(false);
+        }
+        if (shot.mode !== 'world') {
+          setInspectedTerritory(null);
         }
 
         if (isValidModelFocus(shot.focus)) {
@@ -788,6 +851,9 @@ function AppInner() {
           clearCornerDiceChoreography();
           setOverlay('none');
           setActiveChart(null);
+          if (shot.mode === 'lineup') {
+            stageRef.current?.setLineupMetric(shot.lineupMetric ?? 'avg');
+          }
           setStageMode(shot.mode);
           soundRef.current?.playTransitionSwoosh();
           if (shot.mode === 'world') {
@@ -843,11 +909,15 @@ function AppInner() {
   useEffect(() => {
     if (!scriptPlaying) {
       setActiveSpotlightMetric(null);
+      setActiveDataSlide(null);
+      setActiveCallout(null);
       setColdOpenShotMeta(null);
       stageRef.current?.clearColdOpenCamera();
       stageRef.current?.clearHorizonRewind();
-      setEraProgress(1);
+      setIsEraLock(false);
+      syncShotProgressDom(1);
       stageRef.current?.setEraProgress(1);
+      stageRef.current?.setShotProgress(null);
       const audioEl = masterAudioRef.current;
       if (audioEl && !audioEl.paused) {
         audioEl.pause();
@@ -905,8 +975,10 @@ function AppInner() {
       }
     }
 
+    const firstWin = windows[0];
     let lastSubtitle: string | null = null;
-    let lastTextVisible = true;
+    let lastTextVisible = !(firstWin && firstWin.textIn > firstWin.tStart + 0.05);
+    let lastEraLock = false;
     let rafId = 0;
     let cancelled = false;
     const virtualStartPerf = performance.now();
@@ -926,9 +998,15 @@ function AppInner() {
         setColdOpenShotMeta(null);
         stageRef.current?.clearColdOpenCamera();
         stageRef.current?.clearHorizonRewind();
-        setEraProgress(1);
+        setIsEraLock(false);
+        syncShotProgressDom(1);
         stageRef.current?.setEraProgress(1);
+        stageRef.current?.setShotProgress(null);
         setActiveSpotlightMetric(null);
+        setActiveCutscene(null);
+        setActiveForkCue(null);
+        setActiveDataSlide(null);
+        setActiveCallout(null);
         setShotTextVisible(true);
         setScriptPlaying(false);
         setScriptCaption(null);
@@ -946,6 +1024,9 @@ function AppInner() {
       // Guard strictly once per shotIndex via ref so StrictMode/re-renders never double-load a chart
       if (activeIdx !== lastTriggeredShotIdxRef.current) {
         lastTriggeredShotIdxRef.current = activeIdx;
+        lastTextVisible = !(activeWin.textIn > activeWin.tStart + 0.05);
+        lastEraLock = false;
+        setIsEraLock(false);
         setScriptIndex(activeIdx);
         applyStoryShotRef.current(activeWin.shot, activeIdx);
       }
@@ -964,11 +1045,17 @@ function AppInner() {
         setScriptCaption(nextSub);
       }
 
-      // Compute smooth 0..1 eraProgress across the active shot/era window
-      const span = Math.max(0.1, activeWin.tEnd - activeWin.tStart);
+      // Compute smooth 0..1 progress across active shot/era window — drive DOM refs directly (0 React re-renders!)
+      const span = Math.max(0.5, activeWin.tEnd - activeWin.tStart);
       const prog = Math.max(0, Math.min(1, (t - activeWin.tStart) / span));
-      setEraProgress(prog);
+      const nextEraLock = prog >= 0.9;
+      if (nextEraLock !== lastEraLock) {
+        lastEraLock = nextEraLock;
+        setIsEraLock(nextEraLock);
+      }
+      syncShotProgressDom(prog);
       stageRef.current?.setEraProgress(prog);
+      stageRef.current?.setShotProgress(prog);
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -979,6 +1066,8 @@ function AppInner() {
       cancelled = true;
       isStartingRef.current = false;
       window.cancelAnimationFrame(rafId);
+      stageRef.current?.setShotProgress(null);
+      setIsEraLock(false);
       setShotTextVisible(true);
       if (useAudioClock) {
         soundRef.current?.setSfxEnabled(prevSfxEnabled);
@@ -987,7 +1076,7 @@ function AppInner() {
         audioEl.pause();
       }
     };
-  }, [scriptPlaying, storyShots, speed, isMuted, sfxEnabled, clearCornerDiceChoreography]);
+  }, [scriptPlaying, storyShots, speed, isMuted, sfxEnabled, clearCornerDiceChoreography, syncShotProgressDom]);
 
   // Auto-export <10 KB timestamped event_log.json when standalone Play Story Script finishes/stops
   useEffect(() => {
@@ -1304,13 +1393,16 @@ function AppInner() {
       setActiveSpotlightMetric(null);
       setActiveForkCue(null);
       setActiveCutscene(null);
+      setActiveDataSlide(null);
+      setActiveCallout(null);
       const maxEra = Math.max(0, episode.eras.length - 1);
       setStoryShots(shots.map((s) => normalizeStoryShot(s, maxEra)));
       setScriptIndex(0);
-      setEraProgress(0);
+      setIsEraLock(false);
+      syncShotProgressDom(0);
       stageRef.current?.setEraProgress(0);
     },
-    [clearCornerDiceChoreography, episode.eras.length],
+    [clearCornerDiceChoreography, episode.eras.length, syncShotProgressDom],
   );
 
   const handleSelectStageMode = useCallback(
@@ -1356,6 +1448,42 @@ function AppInner() {
     [availableWorldPresets],
   );
 
+  const handleSelectRegionId = useCallback(
+    (nextRegionId: string) => {
+      const resolved = resolveRegionConfig(nextRegionId);
+      setActiveRegionId(resolved.id);
+      clearCornerDiceChoreography();
+      setMovieMode(false);
+      setMoviePaused(false);
+      setIsPlaying(false);
+      setScriptPlaying(false);
+      setScriptCaption(null);
+      setOverlay('none');
+      setActiveChart(null);
+      setActiveCutscene(null);
+      setActiveForkCue(null);
+      setActiveSpotlightMetric(null);
+      setActiveDataSlide(null);
+      setActiveCallout(null);
+      setColdOpenShotMeta(null);
+      setShowMemo(false);
+      setInspectedTerritory(null);
+
+      const nextEp = getDefaultEpisodeForRegion(resolved.id);
+      setEpisode(nextEp);
+      setStoryShots(nextEp.storyScript ?? []);
+      setEraIndex(0);
+      setIsTurnZero(true);
+      prevEraRef.current = 0;
+      setStageMode('map');
+      setFocus('all');
+      setWorldPresetId(
+        nextEp.worldConfig?.id ?? resolved.defaultWorldPresetId ?? 'bengal',
+      );
+    },
+    [setActiveRegionId, clearCornerDiceChoreography],
+  );
+
   const clearSavedRecording = useCallback(() => {
     setSavedRecording((prev) => {
       if (prev?.blobUrl) {
@@ -1379,12 +1507,12 @@ function AppInner() {
       endStopTimerRef.current = null;
     }
     setCleanRecordMode(false);
+    stageRef.current?.setRecordingCaptureMode(false);
     const rec = recorderRef.current;
     if (!rec) return;
     recorderRef.current = null;
     soundRef.current?.stopVoiceover();
     setRecordingTarget(null);
-    setRecordingElapsedSec(0);
     const finalizedShots = finalizeShotSession(false);
     void rec.stopAndDownload(finalizedShots).then((res) => {
       if (res?.saved && res.blobUrl) {
@@ -1504,9 +1632,9 @@ function AppInner() {
         setRecHasLiveAudio(recorder.hasLiveAudio());
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
+        stageRef.current?.setRecordingCaptureMode(true);
         setCleanRecordMode(true);
         setRecordingTarget(target);
-        setRecordingElapsedSec(0);
 
         beginShotSession(
           target === 'script' ? 'record_script' : 'record_era',
@@ -1548,6 +1676,7 @@ function AppInner() {
         console.warn(`[RecordVideo] ${errName}: ${errMessage}`, err);
         setRecordError(`${errName}: ${errMessage}`);
         recorderRef.current = null;
+        stageRef.current?.setRecordingCaptureMode(false);
         setRecHasLiveAudio(false);
         setCleanRecordMode(false);
         setRecordingTarget(null);
@@ -1567,13 +1696,24 @@ function AppInner() {
     ],
   );
 
-  // Elapsed timer, live audio track check & tab-visibility throttling check while recording
+  // Elapsed timer (direct DOM textContent ref), live audio track check & tab-visibility check while recording
   useEffect(() => {
     if (!recordingTarget) {
       setTabHiddenDuringRec(false);
       setRecHasLiveAudio(false);
       return;
     }
+    let cursorSec = 0;
+    for (const s of storyShots) {
+      const start = s.tStart !== undefined ? s.tStart : cursorSec;
+      const durSec = Math.max(0.4, (s.durationMs ?? 4000) / 1000);
+      const end = s.tEnd !== undefined && s.tEnd > start ? s.tEnd : start + durSec;
+      cursorSec = Math.max(cursorSec, end);
+    }
+    const totalSec = Math.max(0, Math.round(cursorSec));
+    const fmt = (sec: number) =>
+      `${Math.floor(sec / 60)}:${String(Math.max(0, Math.floor(sec % 60))).padStart(2, '0')}`;
+
     const onVisChange = () => {
       if (document.hidden) {
         setTabHiddenDuringRec(true);
@@ -1581,16 +1721,19 @@ function AppInner() {
     };
     document.addEventListener('visibilitychange', onVisChange);
     const t = window.setInterval(() => {
-      if (recorderRef.current) {
-        setRecordingElapsedSec(recorderRef.current.getElapsedSec());
-        setRecHasLiveAudio(recorderRef.current.hasLiveAudio());
+      const rec = recorderRef.current;
+      if (!rec) return;
+      if (recTimerTextRef.current) {
+        recTimerTextRef.current.textContent = `REC ${fmt(rec.getElapsedSec())} / ${fmt(totalSec)}`;
       }
+      const live = rec.hasLiveAudio();
+      setRecHasLiveAudio((prev) => (prev === live ? prev : live));
     }, 250);
     return () => {
       document.removeEventListener('visibilitychange', onVisChange);
       clearInterval(t);
     };
-  }, [recordingTarget]);
+  }, [recordingTarget, storyShots]);
 
   // Auto-stop recording when Era or Story Script reaches its natural end (ref-backed 0.5s tail)
   useEffect(() => {
@@ -1832,15 +1975,33 @@ function AppInner() {
       ? `${activeChartShot.headline} — ${activeChartShot.sub}`
       : activeChartShot?.headline || activeChartShot?.sub || scriptCaption || null;
 
+  const isCutsceneBeat = Boolean(
+    activeCutscene ||
+      activeForkCue ||
+      overlay === 'families' ||
+      overlay === 'coldOpen' ||
+      overlay === 'newspaper' ||
+      overlay === 'rawQuote' ||
+      overlay === 'reportCard',
+  );
+  const isSpotlightBeat = Boolean(activeSpotlightMetric);
+  const hideSecondaryLowerFrame =
+    stageMode === 'offices' || isCutsceneBeat || isSpotlightBeat || Boolean(activeDataSlide);
+
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden studio-backdrop text-slate-100 select-none">
+    <div
+      ref={appRootRef}
+      className={`h-screen w-screen flex flex-col overflow-hidden studio-backdrop text-slate-100 select-none ${
+        recordingTarget !== null ? 'recording-capture' : ''
+      }`}
+    >
       {/* Minimal Top Bar (automatically hidden when cleanRecordMode / Record Video is active) */}
       {!cleanRecordMode && (
         <TopBar
           episodeTitle={episode.episodeTitle}
           regionId={activeRegionId}
           regions={regions}
-          onSelectRegionId={setActiveRegionId}
+          onSelectRegionId={handleSelectRegionId}
           eras={episode.eras}
           eraIndex={eraIndex}
           isTurnZero={isTurnZero}
@@ -1865,7 +2026,7 @@ function AppInner() {
           cleanRecordMode={cleanRecordMode}
           isRecordingVideo={recordingTarget !== null}
           recordingTarget={recordingTarget}
-          recordingElapsedSec={recordingElapsedSec}
+          recordingElapsedSec={0}
           voiceoverFileName={voiceoverFileName}
           onTogglePlay={handleTogglePlay}
           onToggleMovieMode={handleToggleMovieMode}
@@ -1885,6 +2046,16 @@ function AppInner() {
           onStartRecordVideo={handleStartRecordVideo}
           onStopRecordVideo={handleStopRecordVideo}
           onSelectVoiceoverFile={handleSelectVoiceoverFile}
+          hudMode={hudMode}
+          onToggleHudMode={() => setHudMode((m) => (m === 'minimal' ? 'full' : 'minimal'))}
+          lightingPreset={lightingPreset}
+          onToggleLightingPreset={() => {
+            setLightingPreset((prev) => {
+              const next: LightingPreset = prev === 'dark' ? 'daylight' : 'dark';
+              stageRef.current?.setLightingPreset(next);
+              return next;
+            });
+          }}
         />
       )}
 
@@ -1903,8 +2074,8 @@ function AppInner() {
         return (
           <div className="fixed top-2.5 right-3 z-50 flex items-center gap-2 rounded-full border border-rose-500/65 bg-[#180a0e]/92 backdrop-blur-[2px] px-3 py-1.5 text-[11px] font-mono text-rose-100 shadow-2xl">
             <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
-            <span className="font-bold tracking-wider">
-              REC {fmt(recordingElapsedSec)} / {fmt(totalSec)}
+            <span ref={recTimerTextRef} className="font-bold tracking-wider">
+              REC 0:00 / {fmt(totalSec)}
             </span>
             <span
               className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold tracking-wide ${
@@ -2021,7 +2192,7 @@ function AppInner() {
             : 'hidden'
         }
       >
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300 shrink-0 truncate max-w-[180px]">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300 shrink-0 whitespace-nowrap max-w-[280px] overflow-hidden">
           Clock: {voiceoverFileName}
         </span>
         <audio
@@ -2061,6 +2232,7 @@ function AppInner() {
             }
             const shot = storyShots[activeIdx];
             if (shot) {
+              lastTriggeredShotIdxRef.current = activeIdx;
               setScriptIndex(activeIdx);
               applyStoryShotRef.current(shot, activeIdx);
               const rawSub = shot.subtitle ?? shot.caption ?? null;
@@ -2069,10 +2241,12 @@ function AppInner() {
               );
               const prog = Math.max(
                 0,
-                Math.min(1, (t - activeStart) / Math.max(0.1, activeEnd - activeStart)),
+                Math.min(1, (t - activeStart) / Math.max(0.5, activeEnd - activeStart)),
               );
-              setEraProgress(prog);
+              setIsEraLock(prog >= 0.9);
+              syncShotProgressDom(prog);
               stageRef.current?.setEraProgress(prog);
+              stageRef.current?.setShotProgress(prog);
             }
           }}
         />
@@ -2083,11 +2257,48 @@ function AppInner() {
         <div ref={canvasHostRef} className="absolute inset-0" />
 
         {/* Horizon Era Half-Clock Dial Arc behind slabs */}
-        {stageMode === 'map' && overlay === 'none' && (
+        {stageMode === 'map' && overlay === 'none' && hudMode === 'full' && !activeDataSlide && (
           <HorizonEraClock
             eraLabel={currentEraLabel}
-            eraProgress={eraProgress}
+            isEraLock={isEraLock}
             isTurnZero={isTurnZero}
+          />
+        )}
+
+        {/* Minimal single top pill strip when hudMode === 'minimal' */}
+        {hudMode === 'minimal' &&
+          !activeDataSlide &&
+          overlay === 'none' &&
+          stageMode !== 'offices' && (
+            <MinimalTopHud
+              models={episode.models}
+              eraIndex={eraIndex}
+              isTurnZero={isTurnZero}
+              onSelectFocus={(modelId) => {
+                if (
+                  modelId === 'chatgpt' ||
+                  modelId === 'claude' ||
+                  modelId === 'grok' ||
+                  modelId === 'real'
+                ) {
+                  handleSelectFocus(focus === modelId ? 'all' : modelId);
+                }
+              }}
+            />
+          )}
+
+        {/* Compact mid-right floating callout card */}
+        {activeCallout &&
+          !activeDataSlide &&
+          (!scriptPlaying || shotTextVisible) &&
+          overlay === 'none' && <FloatingCalloutCard callout={activeCallout} />}
+
+        {/* Full-screen deep-navy (#0f172a) interstitial data slide */}
+        {activeDataSlide && overlay === 'none' && (
+          <DataSlideOverlay
+            slide={activeDataSlide}
+            eraLabel={currentEraLabel}
+            onClose={() => setActiveDataSlide(null)}
           />
         )}
 
@@ -2099,7 +2310,7 @@ function AppInner() {
             eras={episode.eras}
             eraIndex={eraIndex}
             isTurnZero={isTurnZero}
-            progress={eraProgress}
+            progressBarRef={spotlightProgressBarRef}
             onClose={() => setActiveSpotlightMetric(null)}
           />
         )}
@@ -2109,24 +2320,26 @@ function AppInner() {
           <ForkCueOverlay
             key={`${activeForkCue}-${eraIndex}`}
             cueId={activeForkCue}
-            progress={eraProgress}
+            progressBarRef={forkProgressBarRef}
             onClose={() => setActiveForkCue(null)}
           />
         )}
 
-        {/* Optional Story JSON Editorial Silhouette Cutscene */}
+        {/* Optional Story JSON Editorial Silhouette Cutscene (1971 Refugee / Border Crossing at z-40) */}
         {activeCutscene && !activeForkCue && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
           <div
+            key={`cutscene-${scriptPlaying ? scriptIndex : 'manual'}-${activeCutscene.sceneType}`}
             role="region"
             aria-label={`Cutscene: ${activeCutscene.label ?? activeCutscene.sceneType}`}
-            className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-35 w-[min(600px,92vw)] fork-card-enter"
+            className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-40 w-[min(600px,92vw)] fork-card-enter"
           >
             <div className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-700/80 bg-[#090f1d]/90 backdrop-blur-[2px] p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
-              {/* Thin shot progress bar synced to audio.currentTime */}
+              {/* Thin shot progress bar synced to audio.currentTime via DOM ref */}
               <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2.5px] bg-white/10">
                 <div
+                  ref={cutsceneProgressBarRef}
                   className="h-full w-full origin-left bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400"
-                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, eraProgress))})` }}
+                  style={{ transform: 'scaleX(var(--shot-progress, 0))' }}
                 />
               </div>
               <SilhouetteCutscene
@@ -2138,14 +2351,13 @@ function AppInner() {
                 sublabel={activeCutscene.sublabel}
                 era={currentEraLabel}
                 accentColor={activeCutscene.accentColor}
-                progress={eraProgress}
               />
             </div>
           </div>
         )}
 
         {/* V2 Shared-World Civ Mode Territory & Chokepoint Inspector */}
-        {stageMode === 'world' && overlay === 'none' && (
+        {stageMode === 'world' && overlay === 'none' && !isCutsceneBeat && !isSpotlightBeat && (
           <>
             <TerritoryInspectorCard
               worldName={
@@ -2425,6 +2637,11 @@ function AppInner() {
                       <span className="font-[var(--font-display)] text-xs font-bold text-white truncate">
                         {isReal ? 'Real History (Est.)' : m.name}
                       </span>
+                      {m.doctrine && !isReal && (
+                        <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-300/85 hidden md:inline">
+                          · {m.doctrine}
+                        </span>
+                      )}
                       <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
                         · {isReal ? 'Benchmark' : m.archetype}
                       </span>
@@ -2436,30 +2653,32 @@ function AppInner() {
                     </div>
                   </div>
 
-                  {/* Sleek Compact Dialogue Subtitle Card */}
-                  <div
-                    className={`rounded-lg backdrop-blur-[2px] border px-3 py-2 shadow-xl transition-all mb-8 ${
-                      isReal ? 'bg-[#161411]/86' : 'bg-[#080b14]/86'
-                    } ${
-                      hasSpeakerFocus && isSpeaker
-                        ? 'border-amber-400/70'
-                        : 'border-slate-700/75'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-0.5">
-                      <span style={{ color: m.color }}>
-                        {m.name} · {currentEraLabel}
-                      </span>
-                      <span className="truncate">{era.decision}</span>
+                  {/* During Story Script / active subtitle pill, collapse duplicate lower-frame office boxes */}
+                  {!scriptPlaying && scriptCaption === null && (
+                    <div
+                      className={`rounded-lg backdrop-blur-[2px] border px-3 py-2 shadow-xl transition-all mb-8 ${
+                        isReal ? 'bg-[#161411]/86' : 'bg-[#080b14]/86'
+                      } ${
+                        hasSpeakerFocus && isSpeaker
+                          ? 'border-amber-400/70'
+                          : 'border-slate-700/75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-0.5">
+                        <span style={{ color: m.color }}>
+                          {m.name} · {currentEraLabel}
+                        </span>
+                        <span className="truncate">{era.decision}</span>
+                      </div>
+                      <blockquote className="text-[11px] md:text-xs font-medium leading-snug text-slate-50 min-h-[34px]">
+                        &ldquo;{revealed}
+                        {typing && (
+                          <span className="inline-block w-1 h-3 ml-0.5 bg-amber-400 align-middle" />
+                        )}
+                        {!typing && <>&rdquo;</>}
+                      </blockquote>
                     </div>
-                    <blockquote className="text-[11px] md:text-xs font-medium leading-snug text-slate-50 min-h-[34px]">
-                      &ldquo;{revealed}
-                      {typing && (
-                        <span className="inline-block w-1 h-3 ml-0.5 bg-amber-400 align-middle" />
-                      )}
-                      {!typing && <>&rdquo;</>}
-                    </blockquote>
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -2477,39 +2696,47 @@ function AppInner() {
           </div>
         )}
 
-        {/* Highlighted Reasoning Memo Overlay (warm paper card + animated yellow sweep) */}
-        {showMemo && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (focusedModel || streetModel) && (() => {
-          const memoModel = focusedModel || streetModel!;
-          const modelMemos = region.decisionMemos?.[memoModel.id];
-          const memoEntry =
-            modelMemos?.find((m) => m.era === eraIndex + 1) ??
-            modelMemos?.[eraIndex] ??
-            null;
-          return (
-            <ReasoningMemoOverlay
-              model={memoModel}
-              eraLabel={currentEraLabel}
+        {/* Highlighted Reasoning Memo Overlay (suppressed during offices/cutscene/spotlight beats) */}
+        {showMemo &&
+          !hideSecondaryLowerFrame &&
+          (!scriptPlaying || shotTextVisible) &&
+          overlay === 'none' &&
+          (focusedModel || streetModel) &&
+          (() => {
+            const memoModel = focusedModel || streetModel!;
+            const modelMemos = region.decisionMemos?.[memoModel.id];
+            const memoEntry =
+              modelMemos?.find((m) => m.era === eraIndex + 1) ??
+              modelMemos?.[eraIndex] ??
+              null;
+            return (
+              <ReasoningMemoOverlay
+                model={memoModel}
+                eraLabel={currentEraLabel}
+                eraIndex={eraIndex}
+                memoEntry={memoEntry}
+                onClose={() => setShowMemo(false)}
+              />
+            );
+          })()}
+
+        {/* 16:9 Documentary Chart Overlay Card (suppressed during offices/cutscene/spotlight beats) */}
+        {activeChart &&
+          !hideSecondaryLowerFrame &&
+          (!scriptPlaying || shotTextVisible) &&
+          overlay === 'none' && (
+            <DocumentaryChartOverlay
+              chartType={activeChart}
+              models={episode.models}
+              eras={episode.eras}
               eraIndex={eraIndex}
-              memoEntry={memoEntry}
-              onClose={() => setShowMemo(false)}
+              contextCaption={chartContextCaption}
+              onSelectChartType={(t) => setActiveChart(t)}
+              onClose={() => setActiveChart(null)}
             />
-          );
-        })()}
+          )}
 
-        {/* 16:9 Documentary Chart Overlay Card (Budget / Compare / Race) */}
-        {activeChart && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
-          <DocumentaryChartOverlay
-            chartType={activeChart}
-            models={episode.models}
-            eras={episode.eras}
-            eraIndex={eraIndex}
-            contextCaption={chartContextCaption}
-            onSelectChartType={(t) => setActiveChart(t)}
-            onClose={() => setActiveChart(null)}
-          />
-        )}
-
-        {/* Compact Translucent Lower-Third Subtitle Pill (never blocks Offices dialogue or center action) */}
+        {/* Compact Translucent Lower-Third Subtitle Pill */}
         {scriptPlaying && scriptCaption && overlay === 'none' && (
           <div
             className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 overflow-hidden max-w-xl w-fit max-w-[82%] rounded-full border border-white/15 bg-[#080c16]/80 backdrop-blur-[2px] px-4 py-1.5 text-center shadow-lg transition-all ${
@@ -2518,21 +2745,26 @@ function AppInner() {
           >
             <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-white/10">
               <div
+                ref={subtitleProgressBarRef}
                 className="h-full w-full origin-left bg-amber-300"
-                style={{ transform: `scaleX(${Math.max(0, Math.min(1, eraProgress))})` }}
+                style={{ transform: 'scaleX(var(--shot-progress, 0))' }}
               />
             </div>
-            <p className="text-[11px] md:text-xs font-medium text-slate-100/95 leading-snug truncate">
+            <p className="text-[11px] md:text-xs font-medium text-slate-100/95 leading-snug">
               {scriptCaption}
             </p>
           </div>
         )}
 
-        {/* Compact Bottom-Right Corner Dice Toast (Movie Mode & Story Script dice shots) */}
+        {/* Compact Bottom-Right Corner Dice Toast (suppressed during offices/cutscene/spotlight beats) */}
         <CornerDiceToast
           verdict={cornerDiceState?.verdict ?? null}
           rollTriggerKey={cornerDiceState?.rollKey ?? 0}
-          visible={Boolean(cornerDiceState?.visible && overlay === 'none')}
+          visible={Boolean(
+            cornerDiceState?.visible &&
+              overlay === 'none' &&
+              !hideSecondaryLowerFrame,
+          )}
           soundEngine={soundRef.current}
           onSettled={handleCornerDiceSettled}
         />
@@ -2542,7 +2774,7 @@ function AppInner() {
           overlay === 'none' &&
           !cornerDiceState?.visible &&
           !activeChart &&
-          stageMode !== 'offices' &&
+          !hideSecondaryLowerFrame &&
           !(scriptPlaying && scriptCaption) && (
             <JudgeVerdictBadge
               verdict={currentFateVerdict}
@@ -2573,22 +2805,25 @@ function AppInner() {
         )}
       </main>
 
-      {/* Live 4-Line Race Sparkline (1947 Turn 0 -> 2026) */}
-      <RaceSparkline
-        eras={episode.eras}
-        models={episode.models}
-        eraIndex={eraIndex}
-        isTurnZero={isTurnZero}
-      />
+      {/* Secondary lower-frame race sparkline & stat strips (suppressed during offices, cutscenes, spotlight beats, data slides, or minimal HUD) */}
+      {!hideSecondaryLowerFrame && hudMode === 'full' && (
+        <>
+          <RaceSparkline
+            eras={episode.eras}
+            models={episode.models}
+            eraIndex={eraIndex}
+            isTurnZero={isTurnZero}
+          />
 
-      {/* Compact Synchronized Bottom Stat Strips */}
-      <BottomStatStrips
-        models={episode.models}
-        eraIndex={eraIndex}
-        isTurnZero={isTurnZero}
-        focus={focus}
-        onSelectFocus={handleSelectFocus}
-      />
+          <BottomStatStrips
+            models={episode.models}
+            eraIndex={eraIndex}
+            isTurnZero={isTurnZero}
+            focus={focus}
+            onSelectFocus={handleSelectFocus}
+          />
+        </>
+      )}
 
       {/* Documentary Overlays */}
       {overlay === 'fateRoll' && currentFateVerdict && (
@@ -2659,7 +2894,6 @@ function AppInner() {
           eras={episode.eras}
           eraIndex={eraIndex}
           initialFamilyId={activeFamilyId}
-          progress={eraProgress}
           onClose={() => setOverlay('none')}
         />
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Users, X } from 'lucide-react';
+import { Info, Users, X } from 'lucide-react';
 import { ModelLane } from '../types/episode';
 import { useRegion } from '../regions/RegionContext';
 import { SilhouetteCutscene, SilhouetteOutcome } from './SilhouetteCutscene';
@@ -13,20 +13,245 @@ interface FamiliesOverlayProps {
   onClose: () => void;
 }
 
-function resolveFamilyOutcome(familyId: string, modelId: string, beatText: string): SilhouetteOutcome {
+type StagePhase = 'start' | 'active' | 'end';
+type TrendKind = 'up' | 'steady' | 'loss';
+
+function resolveFamilyOutcome(
+  familyId: string,
+  modelId: string,
+  beatText: string,
+  phase: StagePhase,
+): SilhouetteOutcome {
   const lower = beatText.toLowerCase();
-  if (lower.includes('loses') || lower.includes('displaced') || lower.includes('dies') || lower.includes('fled') || lower.includes('ruined')) {
-    return 'loss';
+  const fId = familyId.toLowerCase();
+
+  // Farmer (Punjab / Hooghly)
+  if (fId.includes('farmer') || fId.includes('farming')) {
+    if (
+      lower.includes('drought') ||
+      lower.includes('monsoon failure') ||
+      lower.includes('water tables fall') ||
+      lower.includes('depletion') ||
+      lower.includes('rationing strain') ||
+      lower.includes('amphan') ||
+      lower.includes('cyclone')
+    ) {
+      return 'drought';
+    }
+    if (
+      lower.includes('loses') ||
+      lower.includes('lost ancestral') ||
+      lower.includes('sell land') ||
+      lower.includes('eviction') ||
+      lower.includes('displaced')
+    ) {
+      return 'loss';
+    }
+    if (
+      lower.includes('prosper') ||
+      lower.includes('silo') ||
+      lower.includes('cold-chain') ||
+      lower.includes('solar') ||
+      lower.includes('agritech') ||
+      lower.includes('agri-tech') ||
+      lower.includes('horticulture') ||
+      lower.includes('bumper') ||
+      lower.includes('breadbasket') ||
+      lower.includes('cooperative') ||
+      lower.includes('combine') ||
+      lower.includes('export')
+    ) {
+      return 'prosper';
+    }
+    return 'grow';
   }
-  if (lower.includes('sector v') || lower.includes('tech') || lower.includes('engineer') || lower.includes('office') || lower.includes('school') || lower.includes('college')) {
-    return 'office';
-  }
-  if (lower.includes('mill') || lower.includes('factory') || lower.includes('plant') || lower.includes('steel') || lower.includes('shut')) {
+
+  // Mill Worker (Mumbai)
+  if (fId.includes('mill')) {
+    if (
+      lower.includes('strike') ||
+      lower.includes('closures') ||
+      lower.includes('undercut') ||
+      lower.includes('stalls') ||
+      lower.includes('standoff') ||
+      lower.includes('vanished')
+    ) {
+      return 'unrest';
+    }
+    if (
+      lower.includes('metro') ||
+      lower.includes('glass tower') ||
+      lower.includes('fintech') ||
+      lower.includes('apartments') ||
+      lower.includes('freehold') ||
+      lower.includes('retail') ||
+      lower.includes('bpo') ||
+      lower.includes('service')
+    ) {
+      return 'modern';
+    }
+    if (
+      lower.includes('port') ||
+      lower.includes('crane') ||
+      lower.includes('customs') ||
+      lower.includes('freight') ||
+      lower.includes('dock') ||
+      lower.includes('warehous') ||
+      lower.includes('sez')
+    ) {
+      return 'trade';
+    }
     return 'factory_gate';
   }
-  if (familyId === 'kolkata_student') return modelId === 'grok' ? 'factory_gate' : 'office';
-  if (familyId === 'petrapole_border') return 'field';
+
+  // Engineer / Student (Kanpur-Bengaluru / Kolkata)
+  if (fId.includes('engineer') || fId.includes('student')) {
+    if (
+      phase === 'start' ||
+      lower.includes('kerosene') ||
+      lower.includes('scholarship') ||
+      lower.includes('iit') ||
+      lower.includes('college') ||
+      lower.includes('school') ||
+      lower.includes('student')
+    ) {
+      return 'study';
+    }
+    if (
+      lower.includes('emigrate') ||
+      lower.includes('overseas') ||
+      lower.includes('abroad') ||
+      lower.includes('leaves') ||
+      lower.includes('loses') ||
+      lower.includes('fled')
+    ) {
+      return 'migration';
+    }
+    if (
+      lower.includes('return') ||
+      lower.includes('remote') ||
+      lower.includes('hybrid') ||
+      lower.includes('telemedicine') ||
+      lower.includes('village micro-grids')
+    ) {
+      return 'return';
+    }
+    if (
+      lower.includes('bengaluru') ||
+      lower.includes('sector v') ||
+      lower.includes('software') ||
+      lower.includes('chip') ||
+      lower.includes('cloud') ||
+      lower.includes('ai ') ||
+      lower.includes('upi') ||
+      lower.includes('fiber') ||
+      lower.includes('electronic') ||
+      lower.includes('telecom') ||
+      lower.includes('tech') ||
+      lower.includes('r&d')
+    ) {
+      return 'it_boom';
+    }
+    return modelId === 'grok' ? 'it_boom' : 'study';
+  }
+
+  // Petrapole Border & fallback
+  if (
+    lower.includes('cut off') ||
+    lower.includes('displaced') ||
+    lower.includes('overwhelmed') ||
+    lower.includes('severed') ||
+    lower.includes('shutters')
+  ) {
+    return 'loss';
+  }
+  if (
+    lower.includes('tension') ||
+    lower.includes('watchtower') ||
+    lower.includes('surveillance') ||
+    lower.includes('militarized') ||
+    lower.includes('cordon')
+  ) {
+    return 'unrest';
+  }
+  if (
+    lower.includes('freight') ||
+    lower.includes('truck') ||
+    lower.includes('customs') ||
+    lower.includes('land port') ||
+    lower.includes('land-port') ||
+    lower.includes('exporter') ||
+    lower.includes('trade') ||
+    lower.includes('commerce') ||
+    lower.includes('cold-chain')
+  ) {
+    return 'trade';
+  }
   return 'field';
+}
+
+function resolveFamilyTrend(beatText: string, outcome: SilhouetteOutcome): TrendKind {
+  const lower = beatText.toLowerCase();
+  if (
+    outcome === 'loss' ||
+    outcome === 'drought' ||
+    outcome === 'migration' ||
+    lower.includes('closures') ||
+    lower.includes('squeeze') ||
+    lower.includes('shutters') ||
+    lower.includes('crisis') ||
+    lower.includes('strained') ||
+    lower.includes('strain') ||
+    lower.includes('loses') ||
+    lower.includes('slow capital')
+  ) {
+    return 'loss';
+  }
+  if (
+    outcome === 'prosper' ||
+    outcome === 'modern' ||
+    outcome === 'it_boom' ||
+    outcome === 'trade' ||
+    outcome === 'return' ||
+    lower.includes('bloom') ||
+    lower.includes('boom') ||
+    lower.includes('surplus') ||
+    lower.includes('triple') ||
+    lower.includes('thriving') ||
+    lower.includes('scales') ||
+    lower.includes('elevates') ||
+    lower.includes('prosper') ||
+    lower.includes('double') ||
+    lower.includes('high-yield')
+  ) {
+    return 'up';
+  }
+  return 'steady';
+}
+
+function toPunchyHeadline(rawText: string, maxWords = 7): string {
+  let clean = rawText
+    .replace(/^Est\.\s*benchmark:\s*/i, '')
+    .replace(/^Est\.:\s*/i, '')
+    .replace(/\([^)]*\)/g, '')
+    .trim();
+
+  // Keep primary clause before semicolon or contrast conjunctions
+  clean = clean.split(/[;—]/)[0].trim();
+  clean = clean.split(/,\s*(?:though|alongside|while|and)\s+/i)[0].trim();
+  clean = clean.replace(/[.,:]+$/, '').trim();
+
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) {
+    return clean;
+  }
+
+  const sliced = words.slice(0, maxWords);
+  const trailingStop = new Set(['the', 'a', 'an', 'in', 'on', 'of', 'with', 'and', 'to', 'for', 'as', 'into', 'by', 'from']);
+  while (sliced.length > 4 && trailingStop.has(sliced[sliced.length - 1].toLowerCase())) {
+    sliced.pop();
+  }
+  return sliced.join(' ');
 }
 
 function resolveFamilyKey(raw: string | null | undefined, availableIds: string[]): string {
@@ -56,42 +281,46 @@ export function FamiliesOverlay({
   const [selectedId, setSelectedId] = useState<string>(() =>
     resolveFamilyKey(initialFamilyId, availableIds),
   );
+  const [stagePhase, setStagePhase] = useState<StagePhase>('active');
+  const [openDetailsId, setOpenDetailsId] = useState<string | null>(null);
 
-  // Sync automatically when story JSON drives a specific familyId or region changes
   useEffect(() => {
     setSelectedId(resolveFamilyKey(initialFamilyId, availableIds));
   }, [initialFamilyId, availableIds]);
 
-  const activeFamily =
-    families.find((f) => f.id === selectedId) ?? families[0] ?? null;
+  const activeFamily = families.find((f) => f.id === selectedId) ?? families[0] ?? null;
   const activeEraLabel = eras[eraIndex] ?? '';
+  const startLabel = region.startingBaseline.label || '1947';
+  const endLabel = region.geo.sceneLabels.finalYearFallback || '2026';
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 md:p-6"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-[2px] p-4 md:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Single-Family Documentary Stage"
     >
       <div className="modal-enter w-full max-w-[1220px] flex flex-col rounded-2xl border border-slate-700/90 bg-[#0b101d]/97 text-slate-100 shadow-2xl overflow-hidden">
-        {/* Compact Header + Pill Tabs (zero scroll needed at 16:9) */}
-        <div className="px-6 py-4 border-b border-slate-800/90 bg-[#0e1424] flex flex-col gap-3">
+        {/* Compact Header + Family & Era Stage Selectors */}
+        <div className="px-5 py-3.5 border-b border-slate-800/90 bg-[#0e1424] flex flex-col gap-2.5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-amber-300 mb-0.5">
-                <Users className="w-4 h-4 shrink-0" />
+              <div className="flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.2em] text-amber-300 mb-0.5">
+                <Users className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {region.displayName} · Human Lens · Active Era: {activeEraLabel}
+                  {region.displayName} · Human Lens · {activeEraLabel}
                 </span>
               </div>
-              <h2 className="font-[var(--font-display)] text-xl md:text-2xl font-extrabold tracking-tight text-white">
-                {activeFamily?.name ?? 'Recurring Family Timelines'}
-              </h2>
-              {activeFamily && (
-                <p className="text-xs font-mono text-slate-400 mt-0.5">
-                  {activeFamily.location} · {activeFamily.focus}
-                </p>
-              )}
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <h2 className="font-[var(--font-display)] text-xl font-extrabold tracking-tight text-white">
+                  {activeFamily?.name ?? 'Recurring Family Timelines'}
+                </h2>
+                {activeFamily && (
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {activeFamily.location}
+                  </span>
+                )}
+              </div>
             </div>
 
             <button
@@ -104,46 +333,73 @@ export function FamiliesOverlay({
             </button>
           </div>
 
-          {/* Clean top pill tabs to switch manually or drive via story JSON */}
-          {families.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Select family">
-              {families.map((fam, idx) => {
-                const isSelected = activeFamily?.id === fam.id;
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Family selector tabs */}
+            {families.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Select family">
+                {families.map((fam, idx) => {
+                  const isSelected = activeFamily?.id === fam.id;
+                  return (
+                    <button
+                      key={fam.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        setSelectedId(fam.id);
+                        setOpenDetailsId(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-mono font-semibold transition-all border ${
+                        isSelected
+                          ? 'bg-amber-400/18 border-amber-300/75 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.18)]'
+                          : 'bg-slate-900/75 border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-500'
+                      }`}
+                    >
+                      <span className="text-[10px] opacity-70">{idx + 1}.</span>
+                      <span>{fam.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Quick phase preview pill toggle (defaults to Active Era) */}
+            <div className="inline-flex items-center rounded-full bg-slate-900/90 border border-slate-700/80 p-0.5 text-[10px] font-mono">
+              {([
+                { id: 'start', label: startLabel },
+                { id: 'active', label: `ACTIVE (${activeEraLabel || 'ERA'})` },
+                { id: 'end', label: endLabel },
+              ] as const).map((item) => {
+                const isOn = stagePhase === item.id;
                 return (
                   <button
-                    key={fam.id}
+                    key={item.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedId(fam.id)}
-                    className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-mono font-semibold transition-all border ${
-                      isSelected
-                        ? 'bg-amber-400/18 border-amber-300/75 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
-                        : 'bg-slate-900/75 border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-500'
+                    onClick={() => setStagePhase(item.id)}
+                    className={`rounded-full px-2.5 py-0.5 transition-colors ${
+                      isOn
+                        ? 'bg-amber-400/20 text-amber-200 font-bold'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <span className="text-[10px] opacity-70">{idx + 1}.</span>
-                    <span>{fam.name}</span>
+                    {item.label}
                   </button>
                 );
               })}
-              <span className="ml-auto hidden sm:inline-block text-[10px] font-mono uppercase tracking-[0.16em] text-stone-400">
-                Real History column = Est. Benchmark
-              </span>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Full-Width Single-Family 4-Column Animated Stage */}
-        <div className="px-6 py-5">
+        {/* 65% Animated SVG Stage / 35% Punchy Headline 4-Column Grid */}
+        <div className="px-5 py-4">
           {!activeFamily ? (
             <p className="text-sm text-slate-400">
               No family timelines configured for this region yet.
             </p>
           ) : (
             <div
-              key={`${activeFamily.id}-${eraIndex}`}
-              className={`grid grid-cols-1 gap-4 ${
+              key={`${activeFamily.id}-${eraIndex}-${stagePhase}`}
+              className={`grid grid-cols-1 gap-3.5 ${
                 models.length >= 4 ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
               }`}
             >
@@ -152,120 +408,130 @@ export function FamiliesOverlay({
                 const tl = activeFamily.timelines[m.id];
                 const activeBeat =
                   tl?.byEra[eraIndex] ?? tl?.byEra[tl.byEra.length - 1] ?? '—';
+                const phaseText =
+                  stagePhase === 'start'
+                    ? (tl?.start1947 ?? '—')
+                    : stagePhase === 'end'
+                      ? (tl?.end2026 ?? '—')
+                      : activeBeat;
+
                 const accentColor = isReal ? '#a8a29e' : m.color;
+                const outcome = resolveFamilyOutcome(activeFamily.id, m.id, phaseText, stagePhase);
+                const trend = resolveFamilyTrend(phaseText, outcome);
+                const headline = toPunchyHeadline(phaseText, 7);
+                const isDetailsOpen = openDetailsId === m.id;
+
+                const trendBadge =
+                  trend === 'up'
+                    ? { text: '▲ UP', cls: 'bg-emerald-500/18 text-emerald-300 border-emerald-400/45' }
+                    : trend === 'loss'
+                      ? { text: '▼ LOSS', cls: 'bg-rose-500/18 text-rose-300 border-rose-400/45' }
+                      : { text: '● STEADY', cls: 'bg-sky-500/15 text-sky-200 border-sky-400/40' };
+
+                const phasePillLabel =
+                  stagePhase === 'start'
+                    ? startLabel
+                    : stagePhase === 'end'
+                      ? endLabel
+                      : activeEraLabel || 'ACTIVE';
 
                 return (
                   <article
                     key={m.id}
-                    style={{ animationDelay: `${colIdx * 120}ms` }}
-                    className={`family-col-enter rounded-xl border p-4 flex flex-col gap-3 shadow-lg ${
+                    style={{ animationDelay: `${colIdx * 90}ms` }}
+                    className={`family-col-enter relative rounded-xl border p-3 flex flex-col gap-2.5 shadow-lg ${
                       isReal
                         ? 'bg-[#181511] border-stone-500/85 border-dashed'
                         : 'bg-[#101727] border-slate-700/85'
                     }`}
                   >
-                      {/* Column Header */}
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-3 h-3 rounded-sm shrink-0"
-                            style={{ backgroundColor: m.color }}
-                          />
-                          <span className="font-[var(--font-display)] text-sm font-bold text-white truncate">
-                            {isReal ? 'REAL HISTORY' : m.name}
-                          </span>
-                        </div>
-                        {isReal ? (
-                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-stone-800 text-stone-200 border border-stone-500/80 shrink-0">
-                            EST.
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0">
-                            #{colIdx + 1}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Editorial 2D Silhouette Header (same 3 recurring figures across all 4 worlds) */}
-                      <SilhouetteCutscene
-                        sceneType="family_fate"
-                        outcome={resolveFamilyOutcome(activeFamily.id, m.id, activeBeat)}
-                        era={activeEraLabel}
-                        accentColor={accentColor}
-                        progress={progress}
-                        isArchival={isReal}
-                        compact
-                      />
-
-                      {/* Vertical Animated Progression Line: 1947 -> Active Era -> 2026 Outcome */}
-                      <div className="relative pl-5 flex flex-col justify-between gap-2.5 flex-1">
-                      {/* Animated vertical connector track */}
-                      <div
-                        aria-hidden="true"
-                        className="family-progress-line absolute left-[6px] top-2 bottom-2 w-[2px] rounded-full"
-                        style={{
-                          background: `linear-gradient(180deg, ${accentColor}55 0%, ${accentColor} 50%, ${accentColor}88 100%)`,
-                        }}
-                      />
-
-                      {/* 1947 Baseline */}
-                      <div className="relative">
+                    {/* Card Header: Faction + Trend Chip */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <span
-                          aria-hidden="true"
-                          className="absolute -left-[19px] top-1.5 w-2.5 h-2.5 rounded-full border-2 bg-[#0b101d]"
-                          style={{ borderColor: accentColor }}
+                          className="w-2.5 h-2.5 rounded-sm shrink-0"
+                          style={{ backgroundColor: m.color }}
                         />
-                        <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400 mb-1">
-                          {region.startingBaseline.label}
-                        </div>
-                        <p className="text-[13px] md:text-sm leading-snug text-slate-200">
-                          {tl?.start1947 ?? '—'}
-                        </p>
+                        <span className="font-[var(--font-display)] text-sm font-bold text-white whitespace-nowrap">
+                          {isReal ? 'REAL HISTORY' : m.name}
+                        </span>
                       </div>
-
-                      {/* Active Era Highlight Box */}
-                      <div
-                        className="relative rounded-lg border px-3 py-2.5"
-                        style={{
-                          backgroundColor: isReal ? 'rgba(41, 37, 36, 0.78)' : `${accentColor}14`,
-                          borderColor: `${accentColor}cc`,
-                          boxShadow: `0 0 18px ${accentColor}26`,
-                        }}
+                      <span
+                        className={`font-mono text-[9.5px] font-extrabold tracking-wider px-2 py-0.5 rounded-full border shrink-0 ${trendBadge.cls}`}
                       >
+                        {trendBadge.text}
+                      </span>
+                    </div>
+
+                    {/* 65% BIG Animated 2D Vector Stage */}
+                    <SilhouetteCutscene
+                      sceneType="family_fate"
+                      familyId={activeFamily.id}
+                      outcome={outcome}
+                      era={phasePillLabel}
+                      accentColor={accentColor}
+                      progress={progress}
+                      isArchival={isReal}
+                      stageHeightClass="h-44"
+                    />
+
+                    {/* 35% Punchy Headline & Minimal Metadata */}
+                    <div className="flex flex-col justify-between gap-2 pt-0.5 flex-1">
+                      <div className="flex items-center justify-between gap-2">
                         <span
-                          aria-hidden="true"
-                          className="absolute -left-[25px] top-3.5 w-3 h-3 rounded-full"
+                          className="inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider border"
                           style={{
-                            backgroundColor: accentColor,
-                            boxShadow: `0 0 10px ${accentColor}`,
+                            borderColor: `${accentColor}66`,
+                            backgroundColor: isReal ? 'rgba(68,64,60,0.45)' : `${accentColor}16`,
+                            color: isReal ? '#e7e5e4' : accentColor,
                           }}
-                        />
-                        <div
-                          className="font-mono text-[10px] uppercase tracking-[0.16em] font-bold mb-1"
-                          style={{ color: isReal ? '#e7e5e4' : accentColor }}
                         >
-                          Active · {activeEraLabel}
-                        </div>
-                        <p className="text-[13px] md:text-sm leading-snug font-semibold text-white">
-                          {activeBeat}
-                        </p>
+                          {isReal ? `EST. · ${phasePillLabel}` : phasePillLabel}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => setOpenDetailsId(isDetailsOpen ? null : m.id)}
+                          aria-expanded={isDetailsOpen}
+                          className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-white transition-colors"
+                          title="View full 3-era life arc"
+                        >
+                          <Info className="w-3 h-3" />
+                          <span>{isDetailsOpen ? 'Hide' : 'Details'}</span>
+                        </button>
                       </div>
 
-                      {/* 2026 Outcome */}
-                      <div className="relative">
-                        <span
-                          aria-hidden="true"
-                          className="absolute -left-[19px] top-1.5 w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: `${accentColor}cc` }}
-                        />
-                        <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-400 mb-1">
-                          2026 Outcome
-                        </div>
-                        <p className="text-[13px] md:text-sm leading-snug text-slate-200">
-                          {tl?.end2026 ?? '—'}
-                        </p>
-                      </div>
+                      <h3 className="font-[var(--font-display)] text-[15px] leading-snug font-bold text-white line-clamp-2 min-h-[2.65rem]">
+                        {headline}
+                      </h3>
                     </div>
+
+                    {/* Collapsed Details Drawer (only visible on click so video frame stays ultra-clean) */}
+                    {isDetailsOpen && (
+                      <div
+                        className="absolute inset-x-2.5 bottom-2.5 z-20 rounded-lg border border-slate-600/90 bg-[#090e1a]/96 p-3 shadow-2xl text-xs space-y-2 modal-enter"
+                        onClick={() => setOpenDetailsId(null)}
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-1">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                            {isReal ? 'REAL HISTORY (EST.)' : m.name} · Full Arc
+                          </span>
+                          <span className="font-mono text-[9.5px] text-slate-400">Close ×</span>
+                        </div>
+                        <div>
+                          <div className="font-mono text-[9px] uppercase text-slate-400">{startLabel}</div>
+                          <p className="text-[11.5px] leading-snug text-slate-200">{tl?.start1947 ?? '—'}</p>
+                        </div>
+                        <div>
+                          <div className="font-mono text-[9px] uppercase text-amber-300">Active · {activeEraLabel}</div>
+                          <p className="text-[11.5px] leading-snug font-semibold text-white">{activeBeat}</p>
+                        </div>
+                        <div>
+                          <div className="font-mono text-[9px] uppercase text-slate-400">{endLabel} Outcome</div>
+                          <p className="text-[11.5px] leading-snug text-slate-200">{tl?.end2026 ?? '—'}</p>
+                        </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}

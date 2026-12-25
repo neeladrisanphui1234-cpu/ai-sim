@@ -193,7 +193,7 @@ export function ReportCardOverlay({
                               {isReal ? 'Real History (Est.)' : model.name}
                             </div>
                             <div className="text-xs text-[#6b655a]">
-                              {model.archetype}
+                              {model.doctrine ? `${model.doctrine} · ${model.archetype}` : model.archetype}
                             </div>
                           </div>
                         </div>

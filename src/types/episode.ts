@@ -60,6 +60,7 @@ export interface ModelLane {
   id: string;
   name: string;
   archetype: string;
+  doctrine?: string;
   color: string;
   verdict: ModelVerdict;
   eras: EraEntry[];
@@ -213,6 +214,7 @@ export type DocumentaryChartType = 'budget' | 'race' | 'compare';
 export type StoryShotMode =
   | 'world'
   | 'map'
+  | 'lineup'
   | 'street'
   | 'port'
   | 'factory'
@@ -225,6 +227,92 @@ export type StoryShotMode =
   | 'coldOpen'
   | 'rawQuote'
   | 'families';
+
+export type HudMode = 'minimal' | 'full';
+export type LightingPreset = 'dark' | 'daylight';
+export type LineupMetric = 'avg' | 'econ' | 'food' | 'ind' | 'stab' | 'lit';
+
+export interface FloatingCalloutStat {
+  label: string;
+  value: string;
+}
+
+export interface FloatingCalloutSpec {
+  title: string;
+  badge?: string;
+  stats: FloatingCalloutStat[];
+}
+
+export interface UnitGridDataSlide {
+  template: 'unit_grid';
+  title: string;
+  subtitle?: string;
+  highlightedCount: number;
+  totalCount: number;
+  accentColor?: string;
+  caption?: string;
+  shape?: 'person' | 'square';
+}
+
+export interface ThresholdLinePoint {
+  x: string;
+  y: number;
+}
+
+export interface ThresholdLineDataSlide {
+  template: 'threshold_line';
+  title: string;
+  subtitle?: string;
+  label: string;
+  points: ThresholdLinePoint[];
+  dangerY: number;
+  dangerLabel?: string;
+  unit?: string;
+  color?: string;
+  caption?: string;
+}
+
+export interface TimelineSpanBar {
+  label: string;
+  start: number;
+  end: number;
+  color?: string;
+  statusText?: string;
+}
+
+export interface TimelineSpanDataSlide {
+  template: 'timeline_span';
+  title: string;
+  subtitle?: string;
+  bars: TimelineSpanBar[];
+  deadline?: number;
+  deadlineLabel?: string;
+  minYear?: number;
+  maxYear?: number;
+  caption?: string;
+}
+
+export interface CompareBarsItem {
+  label: string;
+  value: number;
+  max?: number;
+  color?: string;
+  rightLabel?: string;
+}
+
+export interface CompareBarsDataSlide {
+  template: 'compare_bars';
+  title: string;
+  subtitle?: string;
+  bars: CompareBarsItem[];
+  caption?: string;
+}
+
+export type DataSlideSpec =
+  | UnitGridDataSlide
+  | ThresholdLineDataSlide
+  | TimelineSpanDataSlide
+  | CompareBarsDataSlide;
 
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
 
@@ -260,7 +348,10 @@ export type FamilyId =
   | 'hooghly_farmer'
   | 'hooghly_farming'
   | 'petrapole_border'
-  | 'kolkata_student';
+  | 'kolkata_student'
+  | 'punjab_farmer'
+  | 'mumbai_mill_worker'
+  | 'kanpur_bengaluru_engineer';
 
 export type CutsceneSceneType =
   | 'unrest'
@@ -269,7 +360,12 @@ export type CutsceneSceneType =
   | 'factory_exit'
   | 'freight_equalization'
   | 'jyoti_basu_1996'
-  | 'jangalmahal_rail_2010';
+  | 'jangalmahal_rail_2010'
+  | 'border_war'
+  | 'green_revolution'
+  | 'emergency_1975'
+  | 'imf_1991'
+  | 'it_boom_2000s';
 
 export type CutsceneOutcome =
   | 'bars'
@@ -278,10 +374,21 @@ export type CutsceneOutcome =
   | 'field'
   | 'office'
   | 'factory_gate'
-  | 'loss';
+  | 'loss'
+  | 'grow'
+  | 'drought'
+  | 'prosper'
+  | 'unrest'
+  | 'trade'
+  | 'modern'
+  | 'study'
+  | 'it_boom'
+  | 'migration'
+  | 'return';
 
 export interface StoryCutsceneSpec {
   sceneType: CutsceneSceneType;
+  type?: CutsceneSceneType;
   leftCount?: number;
   rightCount?: number;
   outcome?: CutsceneOutcome;
@@ -314,6 +421,11 @@ export interface StoryShot {
   headline?: string;
   sub?: string;
   borderEvent?: string;
+  dataSlide?: DataSlideSpec;
+  callout?: FloatingCalloutSpec;
+  hudMode?: HudMode;
+  lineupMetric?: LineupMetric;
+  lightingPreset?: LightingPreset;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -344,6 +456,11 @@ function normalizeShotMode(rawMode: unknown): StoryShotMode {
     case 'board':
     case 'diorama':
       return 'map';
+    case 'lineup':
+    case 'comparison':
+    case 'sidebyside':
+    case 'columns':
+      return 'lineup';
     case 'street':
     case 'avenue':
       return 'street';
@@ -563,7 +680,13 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
         ? 'petrapole_border'
         : rawFamily === 'kolkata_student'
           ? 'kolkata_student'
-          : undefined;
+          : rawFamily === 'punjab_farmer'
+            ? 'punjab_farmer'
+            : rawFamily === 'mumbai_mill_worker'
+              ? 'mumbai_mill_worker'
+              : rawFamily === 'kanpur_bengaluru_engineer'
+                ? 'kanpur_bengaluru_engineer'
+                : undefined;
 
   const VALID_CUTSCENE_TYPES: CutsceneSceneType[] = [
     'unrest',
@@ -573,6 +696,11 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     'freight_equalization',
     'jyoti_basu_1996',
     'jangalmahal_rail_2010',
+    'border_war',
+    'green_revolution',
+    'emergency_1975',
+    'imf_1991',
+    'it_boom_2000s',
   ];
   const VALID_CUTSCENE_OUTCOMES: CutsceneOutcome[] = [
     'bars',
@@ -582,11 +710,27 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     'office',
     'factory_gate',
     'loss',
+    'grow',
+    'drought',
+    'prosper',
+    'unrest',
+    'trade',
+    'modern',
+    'study',
+    'it_boom',
+    'migration',
+    'return',
   ];
+  const rawBorderEvent =
+    typeof obj.borderEvent === 'string' && obj.borderEvent.trim()
+      ? obj.borderEvent.trim().toLowerCase()
+      : undefined;
+
   let cutscene: StoryCutsceneSpec | undefined;
   if (obj.cutscene && typeof obj.cutscene === 'object') {
     const c = obj.cutscene as Record<string, unknown>;
-    const st = typeof c.sceneType === 'string' ? c.sceneType.trim() : '';
+    const rawType = c.sceneType ?? c.type;
+    const st = typeof rawType === 'string' ? rawType.trim() : '';
     if (VALID_CUTSCENE_TYPES.includes(st as CutsceneSceneType)) {
       const oc = typeof c.outcome === 'string' ? c.outcome.trim() : '';
       cutscene = {
@@ -607,12 +751,186 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
           : {}),
       };
     }
+  } else if (rawBorderEvent === 'refugee_1971') {
+    cutscene = {
+      sceneType: 'border_crossing',
+      outcome: 'disperse',
+      label: rawHeadline || '1971 BORDER CROSSING · REFUGEE WAVE',
+      sublabel: rawSub || 'MILLIONS CROSS PETRAPOLE & EASTERN BORDER CORRIDORS',
+      accentColor: '#f59e0b',
+    };
   }
 
-  const rawBorderEvent =
-    typeof obj.borderEvent === 'string' && obj.borderEvent.trim()
-      ? obj.borderEvent.trim().toLowerCase()
-      : undefined;
+  const rawHudMode =
+    typeof obj.hudMode === 'string' ? obj.hudMode.trim().toLowerCase() : '';
+  const hudMode: HudMode | undefined =
+    rawHudMode === 'minimal' || rawHudMode === 'full' ? rawHudMode : undefined;
+
+  const rawLighting =
+    typeof obj.lightingPreset === 'string' ? obj.lightingPreset.trim().toLowerCase() : '';
+  const lightingPreset: LightingPreset | undefined =
+    rawLighting === 'daylight' || rawLighting === 'dark' ? rawLighting : undefined;
+
+  const rawLineupMetric =
+    typeof obj.lineupMetric === 'string' ? obj.lineupMetric.trim().toLowerCase() : '';
+  const lineupMetric: LineupMetric | undefined =
+    rawLineupMetric === 'avg' ||
+    rawLineupMetric === 'econ' ||
+    rawLineupMetric === 'food' ||
+    rawLineupMetric === 'ind' ||
+    rawLineupMetric === 'stab' ||
+    rawLineupMetric === 'lit'
+      ? rawLineupMetric
+      : rawLineupMetric === 'economy'
+        ? 'econ'
+        : rawLineupMetric === 'industry'
+          ? 'ind'
+          : rawLineupMetric === 'stability'
+            ? 'stab'
+            : rawLineupMetric === 'literacy'
+              ? 'lit'
+              : undefined;
+
+  let callout: FloatingCalloutSpec | undefined;
+  if (obj.callout && typeof obj.callout === 'object') {
+    const co = obj.callout as Record<string, unknown>;
+    const title = typeof co.title === 'string' ? co.title.trim() : '';
+    if (title) {
+      const rawStats = Array.isArray(co.stats) ? co.stats : [];
+      const stats: FloatingCalloutStat[] = rawStats
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .slice(0, 2)
+        .map((s) => ({
+          label: typeof s.label === 'string' ? s.label.trim() : '',
+          value: s.value !== undefined && s.value !== null ? String(s.value).trim() : '',
+        }))
+        .filter((s) => s.label && s.value);
+      callout = {
+        title,
+        ...(typeof co.badge === 'string' && co.badge.trim() ? { badge: co.badge.trim() } : {}),
+        stats,
+      };
+    }
+  }
+
+  let dataSlide: DataSlideSpec | undefined;
+  if (obj.dataSlide && typeof obj.dataSlide === 'object') {
+    const ds = obj.dataSlide as Record<string, unknown>;
+    const tpl = typeof ds.template === 'string' ? ds.template.trim().toLowerCase() : '';
+    const title =
+      typeof ds.title === 'string' && ds.title.trim()
+        ? ds.title.trim()
+        : rawHeadline || 'Data Snapshot';
+    const subtitle =
+      typeof ds.subtitle === 'string' && ds.subtitle.trim() ? ds.subtitle.trim() : undefined;
+    const caption =
+      typeof ds.caption === 'string' && ds.caption.trim() ? ds.caption.trim() : undefined;
+
+    if (tpl === 'unit_grid') {
+      const totalCount =
+        typeof ds.totalCount === 'number' && Number.isFinite(ds.totalCount)
+          ? Math.max(10, Math.min(200, Math.round(ds.totalCount)))
+          : 100;
+      const highlightedCount =
+        typeof ds.highlightedCount === 'number' && Number.isFinite(ds.highlightedCount)
+          ? Math.max(0, Math.min(totalCount, Math.round(ds.highlightedCount)))
+          : Math.round(totalCount * 0.4);
+      dataSlide = {
+        template: 'unit_grid',
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        highlightedCount,
+        totalCount,
+        ...(typeof ds.accentColor === 'string' && ds.accentColor.trim()
+          ? { accentColor: ds.accentColor.trim() }
+          : {}),
+        ...(caption ? { caption } : {}),
+        ...(ds.shape === 'person' || ds.shape === 'square' ? { shape: ds.shape } : {}),
+      };
+    } else if (tpl === 'threshold_line') {
+      const rawPts = Array.isArray(ds.points) ? ds.points : [];
+      const points: ThresholdLinePoint[] = rawPts
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+        .map((p) => ({
+          x: p.x !== undefined && p.x !== null ? String(p.x) : '',
+          y: typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : 0,
+        }));
+      if (points.length >= 2) {
+        dataSlide = {
+          template: 'threshold_line',
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          label: typeof ds.label === 'string' && ds.label.trim() ? ds.label.trim() : title,
+          points,
+          dangerY: typeof ds.dangerY === 'number' && Number.isFinite(ds.dangerY) ? ds.dangerY : 50,
+          ...(typeof ds.dangerLabel === 'string' && ds.dangerLabel.trim()
+            ? { dangerLabel: ds.dangerLabel.trim() }
+            : {}),
+          ...(typeof ds.unit === 'string' && ds.unit.trim() ? { unit: ds.unit.trim() } : {}),
+          ...(typeof ds.color === 'string' && ds.color.trim() ? { color: ds.color.trim() } : {}),
+          ...(caption ? { caption } : {}),
+        };
+      }
+    } else if (tpl === 'timeline_span') {
+      const rawBars = Array.isArray(ds.bars) ? ds.bars : [];
+      const bars: TimelineSpanBar[] = rawBars
+        .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+        .map((b) => ({
+          label: typeof b.label === 'string' ? b.label.trim() : '',
+          start: typeof b.start === 'number' && Number.isFinite(b.start) ? b.start : 1950,
+          end: typeof b.end === 'number' && Number.isFinite(b.end) ? b.end : 1980,
+          ...(typeof b.color === 'string' && b.color.trim() ? { color: b.color.trim() } : {}),
+          ...(typeof b.statusText === 'string' && b.statusText.trim()
+            ? { statusText: b.statusText.trim() }
+            : {}),
+        }))
+        .filter((b) => b.label);
+      if (bars.length > 0) {
+        dataSlide = {
+          template: 'timeline_span',
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          bars,
+          ...(typeof ds.deadline === 'number' && Number.isFinite(ds.deadline)
+            ? { deadline: ds.deadline }
+            : {}),
+          ...(typeof ds.deadlineLabel === 'string' && ds.deadlineLabel.trim()
+            ? { deadlineLabel: ds.deadlineLabel.trim() }
+            : {}),
+          ...(typeof ds.minYear === 'number' && Number.isFinite(ds.minYear)
+            ? { minYear: ds.minYear }
+            : {}),
+          ...(typeof ds.maxYear === 'number' && Number.isFinite(ds.maxYear)
+            ? { maxYear: ds.maxYear }
+            : {}),
+          ...(caption ? { caption } : {}),
+        };
+      }
+    } else if (tpl === 'compare_bars') {
+      const rawBars = Array.isArray(ds.bars) ? ds.bars : [];
+      const bars: CompareBarsItem[] = rawBars
+        .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+        .map((b) => ({
+          label: typeof b.label === 'string' ? b.label.trim() : '',
+          value: typeof b.value === 'number' && Number.isFinite(b.value) ? b.value : 0,
+          ...(typeof b.max === 'number' && Number.isFinite(b.max) && b.max > 0 ? { max: b.max } : {}),
+          ...(typeof b.color === 'string' && b.color.trim() ? { color: b.color.trim() } : {}),
+          ...(typeof b.rightLabel === 'string' && b.rightLabel.trim()
+            ? { rightLabel: b.rightLabel.trim() }
+            : {}),
+        }))
+        .filter((b) => b.label);
+      if (bars.length > 0) {
+        dataSlide = {
+          template: 'compare_bars',
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          bars,
+          ...(caption ? { caption } : {}),
+        };
+      }
+    }
+  }
 
   return {
     eraIndex,
@@ -626,6 +944,11 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(forkCue ? { forkCue } : {}),
     ...(familyId ? { familyId } : {}),
     ...(cutscene ? { cutscene } : {}),
+    ...(dataSlide ? { dataSlide } : {}),
+    ...(callout ? { callout } : {}),
+    ...(hudMode ? { hudMode } : {}),
+    ...(lineupMetric ? { lineupMetric } : {}),
+    ...(lightingPreset ? { lightingPreset } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))
@@ -658,6 +981,7 @@ export interface EpisodeData {
 
 export type StageMode =
   | 'map'
+  | 'lineup'
   | 'world'
   | 'street'
   | 'port'

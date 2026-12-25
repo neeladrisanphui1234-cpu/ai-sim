@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CameraFocus,
   EraEntry,
+  LightingPreset,
+  LineupMetric,
   ModelLane,
   SharedWorldData,
   StageMode,
@@ -11,6 +13,7 @@ import {
   WorldConfigHotspot,
   WorldConflictEvent,
   WorldStyleMode,
+  computeFinalAverage,
   normalizeWorldConfig,
 } from '../types/episode';
 import {
@@ -19,7 +22,7 @@ import {
   createShapeFromXZ,
   drawCalloutTexture,
 } from './bengalGeo';
-import { RegionConfig, WEST_BENGAL_REGION } from '../regions';
+import { FrontierBorderStatus, RegionConfig, WEST_BENGAL_REGION } from '../regions';
 import { GroundSceneKind, StreetWorld } from './StreetWorld';
 import { OfficesWorld } from './OfficesWorld';
 import { SharedWorldInspection, SharedWorldStage } from './SharedWorldStage';
@@ -57,6 +60,7 @@ interface FiberPulse {
 
 interface SlabController {
   id: string;
+  shortLabel: string;
   accentHex: number;
   accentCss: string;
   root: THREE.Group;
@@ -110,6 +114,14 @@ interface SlabController {
   riverSplitMesh: THREE.Mesh;
   freightPulseMat: THREE.MeshBasicMaterial;
   freightPulseMesh: THREE.Mesh;
+  frontierLayers: Array<{
+    id: string;
+    line: THREE.Line;
+    mat: THREE.LineBasicMaterial;
+    beaconMat: THREE.MeshBasicMaterial;
+    beacons: THREE.Mesh[];
+    statusByEra: FrontierBorderStatus[];
+  }>;
   calloutSprite: THREE.Sprite;
   calloutCanvas: HTMLCanvasElement;
   calloutTex: THREE.CanvasTexture;
@@ -178,25 +190,17 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
-function formatCalloutLabel(era: EraEntry): string {
-  let raw: string;
-  if (era.status === 'Crisis') raw = `CRISIS · STAB ${era.stab}`;
-  else if (era.stab < 35) raw = `UNREST · STAB ${era.stab}`;
-  else {
-    const lower = `${era.decision} ${era.map} ${era.budget}`.toLowerCase();
-    if (lower.includes('security 50') || lower.includes('50%')) raw = '50% SECURITY';
-    else if (lower.includes('salt lake') || lower.includes('rajarhat') || lower.includes('tech'))
-      raw = 'SALT LAKE IT';
-    else if (lower.includes('haldia') || lower.includes('port') || lower.includes('tajpur'))
-      raw = 'HALDIA PORT';
-    else if (lower.includes('semiconductor')) raw = 'SEMICONDUCTOR HUB';
-    else if (lower.includes('rice') || lower.includes('irrigation')) raw = 'WINTER RICE & WELLS';
-    else if (era.wall) raw = 'FORTIFIED BORDER';
-    else if (lower.includes('steel') || lower.includes('durgapur')) raw = 'DURGAPUR STEEL';
-    else if (lower.includes('sez') || lower.includes('enclave')) raw = 'SEZ ENCLAVES';
-    else raw = era.decision.toUpperCase();
-  }
-  return raw.length > 18 ? `${raw.slice(0, 17).trimEnd()}…` : raw;
+function formatShortModelLabel(modelId: string, modelName: string): string {
+  if (modelId === 'chatgpt') return 'CHATGPT';
+  if (modelId === 'claude') return 'CLAUDE';
+  if (modelId === 'grok') return 'GROK';
+  if (modelId === 'real') return 'EST.';
+  return (modelName || modelId || 'MODEL').toUpperCase();
+}
+
+function formatCalloutLabel(shortLabel: string, era: EraEntry): string {
+  const avgScore = computeFinalAverage(era).toFixed(1);
+  return `${shortLabel} · ${avgScore}`;
 }
 
 function createInfiniteStudioTexture(maxAniso: number): THREE.CanvasTexture {
@@ -665,6 +669,29 @@ export class DioramaStage {
   private sharedWorldStage: SharedWorldStage;
   private atmosphere: AtmosphereDome | null = null;
   private rimLight: THREE.DirectionalLight | null = null;
+  private hemiLight: THREE.HemisphereLight | null = null;
+  private keyLight: THREE.DirectionalLight | null = null;
+  private fillLight: THREE.DirectionalLight | null = null;
+  private floorMat: THREE.MeshStandardMaterial | null = null;
+  private starsPoints: THREE.Points | null = null;
+  private lightingPreset: LightingPreset = 'dark';
+  private lineupMetric: LineupMetric = 'avg';
+  private lineupScene: THREE.Scene | null = null;
+  private lineupCamera: THREE.PerspectiveCamera | null = null;
+  private lineupFloorMat: THREE.MeshStandardMaterial | null = null;
+  private lineupColumns: {
+    id: string;
+    name: string;
+    color: string;
+    bar: THREE.Mesh;
+    cap: THREE.Mesh;
+    labelCanvas: HTMLCanvasElement;
+    labelTex: THREE.CanvasTexture;
+    labelSprite: THREE.Sprite;
+    curHeight: number;
+    tgtHeight: number;
+    lastValueKey: string;
+  }[] = [];
   private stageMode: StageMode = 'map';
   private streetModelId = 'chatgpt';
   private streetEraIndex = 0;
@@ -733,6 +760,12 @@ export class DioramaStage {
   private horizonRewindStartT = 0;
   private horizonRewindElapsed = 0;
   private horizonRewindDuration = 1.6;
+  private shotProgress: number | null = null;
+  private recordingCaptureActive = false;
+  private pendingStageMode: StageMode | null = null;
+  private transitionCanvas: HTMLCanvasElement;
+  private transitionCtx: CanvasRenderingContext2D | null = null;
+  private transitionClearTimerId: number | null = null;
 
   private raycaster = new THREE.Raycaster();
   private pointerDownPos = new THREE.Vector2();
@@ -752,6 +785,7 @@ export class DioramaStage {
     this.container = container;
     this.currentModels = models;
     this.region = region;
+    this.knownEraLabels = region.eras.map((e) => e.yearRange);
     this.currentEraLabel = region.geo.sceneLabels.firstEraFallback;
     this.onSelectSlab = onSelectSlab;
     this.onInspectTerritory = onInspectTerritory;
@@ -767,7 +801,7 @@ export class DioramaStage {
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x070b15, 1);
 
     const rect = container.getBoundingClientRect();
@@ -778,6 +812,20 @@ export class DioramaStage {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
+
+    this.transitionCanvas = document.createElement('canvas');
+    this.transitionCanvas.width = Math.round(width);
+    this.transitionCanvas.height = Math.round(height);
+    this.transitionCanvas.style.position = 'absolute';
+    this.transitionCanvas.style.inset = '0';
+    this.transitionCanvas.style.width = '100%';
+    this.transitionCanvas.style.height = '100%';
+    this.transitionCanvas.style.pointerEvents = 'none';
+    this.transitionCanvas.style.opacity = '0';
+    this.transitionCanvas.style.zIndex = '1';
+    this.transitionCanvas.setAttribute('aria-hidden', 'true');
+    this.transitionCtx = this.transitionCanvas.getContext('2d');
+    container.appendChild(this.transitionCanvas);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070b15);
@@ -816,6 +864,7 @@ export class DioramaStage {
     this.buildInfiniteTabletop();
     this.buildSlabs(models, initialEraIndex);
     this.buildHorizonArch();
+    this.buildLineupScene(models, initialEraIndex, width / height);
 
     const initModel = models[0];
     if (initModel) {
@@ -834,14 +883,15 @@ export class DioramaStage {
   private setupLighting(): void {
     // Cool sky / deep navy-slate ground studio fill
     const hemi = new THREE.HemisphereLight(0xc7dfff, 0x0f172a, 0.72);
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     // Warm cream key light (#ffedd5) with crisp subtle soft shadows across all 4 slabs
     const key = new THREE.DirectionalLight(0xffedd5, 2.45);
     key.position.set(10, 17, 11);
     key.castShadow = !this.isSoftwareGl;
-    key.shadow.mapSize.width = 2048;
-    key.shadow.mapSize.height = 2048;
+    key.shadow.mapSize.width = 1024;
+    key.shadow.mapSize.height = 1024;
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 48;
     key.shadow.camera.left = -16.5;
@@ -851,6 +901,7 @@ export class DioramaStage {
     key.shadow.bias = -0.0003;
     key.shadow.normalBias = 0.02;
     key.shadow.radius = 4.0;
+    this.keyLight = key;
     this.scene.add(key);
 
     // Crisp cool rim light (#60a5fa), shifts warm-red during stability crisis
@@ -862,6 +913,7 @@ export class DioramaStage {
     // Subtle warm bounce fill
     const fill = new THREE.DirectionalLight(0xfef3c7, 0.34);
     fill.position.set(-9, 6, 9);
+    this.fillLight = fill;
     this.scene.add(fill);
   }
 
@@ -894,7 +946,9 @@ export class DioramaStage {
     });
     this.disposableGeometries.push(starGeo);
     this.disposableMaterials.push(starMat);
-    this.scene.add(new THREE.Points(starGeo, starMat));
+    const stars = new THREE.Points(starGeo, starMat);
+    this.starsPoints = stars;
+    this.scene.add(stars);
 
     // Gentle floating studio dust particles
     const dustCount = 110;
@@ -938,6 +992,7 @@ export class DioramaStage {
       roughness: 0.9,
       metalness: 0.06,
     });
+    this.floorMat = floorMat;
     this.disposableGeometries.push(floorGeo);
     this.disposableMaterials.push(floorMat);
 
@@ -945,6 +1000,254 @@ export class DioramaStage {
     floor.position.set(0, -0.38, 0);
     floor.receiveShadow = true;
     this.scene.add(floor);
+  }
+
+  private drawLineupLabel(
+    canvas: HTMLCanvasElement,
+    label: string,
+    valueStr: string,
+    accentHex: string,
+  ): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const isDay = this.lightingPreset === 'daylight';
+    ctx.fillStyle = isDay ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(10, 10, w - 20, h - 20, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isDay ? '#0f172a' : '#f8fafc';
+    ctx.font = '800 50px "JetBrains Mono", monospace';
+    ctx.fillText(valueStr, w / 2, h * 0.42);
+
+    ctx.fillStyle = isDay ? '#334155' : '#cbd5e1';
+    ctx.font = '700 22px "JetBrains Mono", monospace';
+    ctx.fillText(label, w / 2, h * 0.74);
+  }
+
+  private buildLineupScene(models: ModelLane[], initialEraIdx: number, aspect: number): void {
+    const ls = new THREE.Scene();
+    ls.background = new THREE.Color(0x0b1222);
+    ls.fog = new THREE.FogExp2(0x0b1222, 0.022);
+    ls.environment = this.pmremEnv;
+
+    const lCam = new THREE.PerspectiveCamera(32, aspect, 0.2, 80);
+    lCam.position.set(0, 4.2, 13.5);
+    lCam.lookAt(0, 1.8, 0);
+
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 0.95);
+    ls.add(hemi);
+    const key = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    key.position.set(7, 13, 10);
+    key.castShadow = !this.isSoftwareGl;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -10;
+    key.shadow.camera.right = 10;
+    key.shadow.camera.top = 10;
+    key.shadow.camera.bottom = -4;
+    ls.add(key);
+
+    const floorGeo = new THREE.PlaneGeometry(48, 32);
+    floorGeo.rotateX(-Math.PI / 2);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x131d33,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.receiveShadow = true;
+    ls.add(floor);
+    this.lineupFloorMat = floorMat;
+
+    const grid = new THREE.GridHelper(28, 28, 0x334155, 0x1e293b);
+    grid.position.y = 0.005;
+    ls.add(grid);
+
+    const count = Math.max(1, models.length);
+    const spacing = count >= 4 ? 2.65 : 3.2;
+    const startX = -((count - 1) * spacing) / 2;
+
+    this.lineupColumns = models.map((m, idx) => {
+      const colColor = new THREE.Color(m.color);
+      const x = startX + idx * spacing;
+
+      const baseGeo = new THREE.BoxGeometry(1.58, 0.16, 1.58);
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.65,
+        metalness: 0.25,
+      });
+      const base = new THREE.Mesh(baseGeo, baseMat);
+      base.position.set(x, 0.08, 0);
+      base.receiveShadow = true;
+      ls.add(base);
+
+      const barGeo = new THREE.BoxGeometry(1.24, 1, 1.24);
+      const barMat = new THREE.MeshStandardMaterial({
+        color: colColor,
+        roughness: 0.36,
+        metalness: 0.14,
+      });
+      const bar = new THREE.Mesh(barGeo, barMat);
+      bar.position.set(x, 0.66, 0);
+      bar.castShadow = !this.isSoftwareGl;
+      bar.receiveShadow = true;
+      ls.add(bar);
+
+      const capGeo = new THREE.BoxGeometry(1.32, 0.12, 1.32);
+      const capMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: colColor,
+        emissiveIntensity: 0.28,
+        roughness: 0.25,
+        metalness: 0.35,
+      });
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(x, 1.2, 0);
+      ls.add(cap);
+
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = 360;
+      labelCanvas.height = 148;
+      const labelTex = new THREE.CanvasTexture(labelCanvas);
+      labelTex.colorSpace = THREE.SRGBColorSpace;
+      const spriteMat = new THREE.SpriteMaterial({
+        map: labelTex,
+        transparent: true,
+        depthWrite: false,
+      });
+      const labelSprite = new THREE.Sprite(spriteMat);
+      labelSprite.scale.set(2.15, 0.88, 1);
+      labelSprite.position.set(x, 2.0, 0);
+      ls.add(labelSprite);
+
+      return {
+        id: m.id,
+        name: m.id === 'real' ? 'REAL HISTORY' : m.name.toUpperCase(),
+        color: m.color,
+        bar,
+        cap,
+        labelCanvas,
+        labelTex,
+        labelSprite,
+        curHeight: 1.0,
+        tgtHeight: 1.0,
+        lastValueKey: '',
+      };
+    });
+
+    this.lineupScene = ls;
+    this.lineupCamera = lCam;
+    this.syncLineupTargets(models, initialEraIdx);
+  }
+
+  private getLineupMetricValue(era: EraEntry): number {
+    switch (this.lineupMetric) {
+      case 'econ':
+        return era.econ;
+      case 'food':
+        return era.food;
+      case 'ind':
+        return era.ind;
+      case 'stab':
+        return era.stab;
+      case 'lit':
+        return era.lit;
+      default:
+        return computeFinalAverage(era);
+    }
+  }
+
+  private syncLineupTargets(models: ModelLane[], eraIndex: number): void {
+    const metricLabel =
+      this.lineupMetric === 'avg'
+        ? 'AVG'
+        : this.lineupMetric === 'econ'
+          ? 'ECONOMY'
+          : this.lineupMetric === 'food'
+            ? 'FOOD'
+            : this.lineupMetric === 'ind'
+              ? 'INDUSTRY'
+              : this.lineupMetric === 'stab'
+                ? 'STABILITY'
+                : 'LITERACY';
+
+    for (const col of this.lineupColumns) {
+      const m = models.find((x) => x.id === col.id);
+      if (!m) continue;
+      const era = m.eras[Math.min(Math.max(0, eraIndex), Math.max(0, m.eras.length - 1))] ?? m.eras[0];
+      if (!era) continue;
+      const val = this.getLineupMetricValue(era);
+      col.tgtHeight = Math.max(0.28, (Math.min(100, Math.max(0, val)) / 100) * 5.0);
+      const valText = this.lineupMetric === 'avg' ? val.toFixed(1) : `${Math.round(val)}`;
+      const key = `${col.name}|${valText}|${metricLabel}|${this.lightingPreset}`;
+      if (col.lastValueKey !== key) {
+        col.lastValueKey = key;
+        this.drawLineupLabel(col.labelCanvas, `${col.name} · ${metricLabel}`, valText, col.color);
+        col.labelTex.needsUpdate = true;
+      }
+    }
+  }
+
+  public setLineupMetric(metric: LineupMetric): void {
+    this.lineupMetric = metric;
+    this.syncLineupTargets(this.currentModels, this.streetEraIndex);
+  }
+
+  public setLightingPreset(preset: LightingPreset): void {
+    this.lightingPreset = preset;
+    const isDay = preset === 'daylight';
+
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(isDay ? 0xdfe7f0 : 0x070b15);
+      this.scene.fog.density = isDay ? 0.0085 : 0.014;
+    }
+    this.scene.background = new THREE.Color(isDay ? 0xdbe6f2 : 0x070b15);
+    this.renderer.setClearColor(isDay ? 0xdbe6f2 : 0x070b15, 1);
+
+    if (this.atmosphere) {
+      this.atmosphere.mesh.visible = !isDay;
+    }
+    if (this.starsPoints) {
+      this.starsPoints.visible = !isDay;
+    }
+    if (this.dustPoints) {
+      this.dustPoints.visible = !isDay;
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(isDay ? 0xffffff : 0xc7dfff);
+      this.hemiLight.groundColor.setHex(isDay ? 0xd6cfc2 : 0x0f172a);
+      this.hemiLight.intensity = isDay ? 1.25 : 0.72;
+    }
+    if (this.keyLight) {
+      this.keyLight.color.setHex(isDay ? 0xfff8eb : 0xffedd5);
+      this.keyLight.intensity = isDay ? 2.75 : 2.45;
+    }
+    if (this.fillLight) {
+      this.fillLight.color.setHex(isDay ? 0xe0f2fe : 0xfef3c7);
+      this.fillLight.intensity = isDay ? 0.7 : 0.34;
+    }
+    if (this.floorMat) {
+      this.floorMat.color.setHex(isDay ? 0xebe6dc : 0xffffff);
+      this.floorMat.roughness = isDay ? 0.96 : 0.9;
+    }
+    if (this.lineupScene && this.lineupScene.fog instanceof THREE.FogExp2) {
+      this.lineupScene.background = new THREE.Color(isDay ? 0xe8edf3 : 0x0b1222);
+      this.lineupScene.fog.color.setHex(isDay ? 0xe8edf3 : 0x0b1222);
+    }
+    if (this.lineupFloorMat) {
+      this.lineupFloorMat.color.setHex(isDay ? 0xf3efe8 : 0x131d33);
+    }
+    this.syncLineupTargets(this.currentModels, this.streetEraIndex);
   }
 
   private drawHorizonTickPill(
@@ -1388,9 +1691,18 @@ export class DioramaStage {
   public setRegion(region: RegionConfig): void {
     if (this.region.id === region.id) return;
     this.region = region;
+    this.knownEraLabels = region.eras.map((e) => e.yearRange);
     this.currentEraLabel = region.geo.sceneLabels.firstEraFallback;
+    this.rebuildHorizonArch();
     this.clearSlabs();
     this.buildSlabs(this.currentModels, this.streetEraIndex);
+  }
+
+  public setShotProgress(progress: number | null): void {
+    this.shotProgress =
+      progress !== null && Number.isFinite(progress)
+        ? Math.max(0, Math.min(1, progress))
+        : null;
   }
 
   public setEraProgress(progress: number): void {
@@ -1739,7 +2051,7 @@ export class DioramaStage {
     crisisHalo.position.y = 0.24;
     root.add(crisisHalo);
 
-    // 4. Darjeeling & Kalimpong Himalayan Foothills (North)
+    // 4. Mountain Peaks & Foothills (North / Himalayas)
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x28563c, roughness: 0.88, flatShading: true });
     const peakMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65, flatShading: true });
@@ -1747,13 +2059,16 @@ export class DioramaStage {
     const lm = this.region.geo.landmarks;
     const [dx, dz] = lm.darjeeling;
     const [kx, kz] = lm.kalimpong;
-    const peaks = [
-      { x: dx - 0.12, z: dz + 0.05, r: 0.24, h: 0.44 },
-      { x: dx + 0.12, z: dz - 0.02, r: 0.28, h: 0.56 },
-      { x: kx + 0.08, z: kz + 0.06, r: 0.25, h: 0.42 },
-      { x: kx + 0.52, z: kz + 0.3, r: 0.28, h: 0.28 },
-      { x: kx + 0.98, z: kz + 0.42, r: 0.24, h: 0.22 },
-    ];
+    const peaks =
+      this.region.geo.mountainPeaks && this.region.geo.mountainPeaks.length > 0
+        ? this.region.geo.mountainPeaks
+        : [
+            { x: dx - 0.12, z: dz + 0.05, r: 0.24, h: 0.44 },
+            { x: dx + 0.12, z: dz - 0.02, r: 0.28, h: 0.56 },
+            { x: kx + 0.08, z: kz + 0.06, r: 0.25, h: 0.42 },
+            { x: kx + 0.52, z: kz + 0.3, r: 0.28, h: 0.28 },
+            { x: kx + 0.98, z: kz + 0.42, r: 0.24, h: 0.22 },
+          ];
     for (const pk of peaks) {
       const mtn = new THREE.Mesh(new THREE.ConeGeometry(pk.r, pk.h, 6), pk.h > 0.38 ? peakMat : hillMat);
       mtn.position.set(pk.x, 0.2 + pk.h / 2, pk.z);
@@ -1823,7 +2138,8 @@ export class DioramaStage {
 
     leaderGroup.position.y = 0.21;
     podiumRoot.add(leaderGroup);
-    podiumRoot.position.set(-1.92, -0.36, 2.38);
+    const [podX, podZ] = this.region.geo.podiumPosXZ ?? [-1.92, 2.38];
+    podiumRoot.position.set(podX, -0.36, podZ);
     podiumRoot.userData.slabId = model.id;
     root.add(podiumRoot);
 
@@ -2251,6 +2567,45 @@ export class DioramaStage {
     freightPulseMesh.visible = false;
     root.add(freightPulseMesh);
 
+    // 12d. Interactive Frontier Border Status Layers (e.g., Pakistan LoC & Himalayan LAC)
+    const frontierLayers: SlabController['frontierLayers'] = [];
+    for (const fb of this.region.geo.frontierBorders ?? []) {
+      if (!fb.pointsXZ || fb.pointsXZ.length < 2) continue;
+      const pts3 = fb.pointsXZ.map(([fx, fz]) => new THREE.Vector3(fx, 0.27, fz));
+      const fGeo = new THREE.BufferGeometry().setFromPoints(pts3);
+      const fMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.45,
+      });
+      const fLine = new THREE.Line(fGeo, fMat);
+      root.add(fLine);
+
+      const beaconMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const beacons: THREE.Mesh[] = [];
+      const bGeo = new THREE.SphereGeometry(0.055, 8, 8);
+      for (let idx = 1; idx < pts3.length; idx += 2) {
+        const b = new THREE.Mesh(bGeo, beaconMat);
+        b.position.copy(pts3[idx]).setY(0.32);
+        b.visible = false;
+        root.add(b);
+        beacons.push(b);
+      }
+
+      frontierLayers.push({
+        id: fb.id,
+        line: fLine,
+        mat: fMat,
+        beaconMat,
+        beacons,
+        statusByEra: fb.statusByEra,
+      });
+    }
+
     // 13. Floating 3D Callout Pill Sprite (max 1 compact tag per slab)
     const calloutCanvas = document.createElement('canvas');
     calloutCanvas.width = 320;
@@ -2362,8 +2717,11 @@ export class DioramaStage {
     rainLines.visible = false;
     root.add(rainLines);
 
+    const shortLabel = formatShortModelLabel(model.id, model.name);
+
     return {
       id: model.id,
+      shortLabel,
       accentHex,
       accentCss: model.color,
       root,
@@ -2407,6 +2765,7 @@ export class DioramaStage {
       riverSplitMesh,
       freightPulseMat,
       freightPulseMesh,
+      frontierLayers,
       calloutSprite,
       calloutCanvas,
       calloutTex,
@@ -2483,7 +2842,7 @@ export class DioramaStage {
     const prevW = ctrl.calloutCanvas.width;
     const ratio = drawCalloutTexture(
       ctrl.calloutCanvas,
-      formatCalloutLabel(era),
+      formatCalloutLabel(ctrl.shortLabel, era),
       ctrl.accentCss,
       era.status === 'Crisis',
     );
@@ -2554,10 +2913,20 @@ export class DioramaStage {
         this.getGroundKind(this.stageMode),
       );
     }
+    this.syncLineupTargets(models, safeIdx);
+  }
+
+  public setRecordingCaptureMode(active: boolean): void {
+    this.recordingCaptureActive = active;
+    const targetPr = active || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2);
+    this.renderer.setPixelRatio(targetPr);
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(rect.width || this.container.clientWidth || 1280, 320);
+    const height = Math.max(rect.height || this.container.clientHeight || 720, 240);
+    this.renderer.setSize(width, height);
   }
 
   public setStageMode(mode: StageMode): void {
-    this.stageMode = mode;
     if (mode === 'street' || mode === 'port' || mode === 'factory' || mode === 'delta') {
       const streetModel =
         this.currentModels.find((m) => m.id === this.streetModelId) || this.currentModels[0];
@@ -2574,6 +2943,18 @@ export class DioramaStage {
           this.getGroundKind(mode),
         );
       }
+    }
+
+    if (mode === this.stageMode) {
+      this.pendingStageMode = null;
+      return;
+    }
+
+    if (!this.isSoftwareGl && this.transitionCtx) {
+      this.pendingStageMode = mode;
+    } else {
+      this.stageMode = mode;
+      this.pendingStageMode = null;
     }
   }
 
@@ -2779,11 +3160,8 @@ export class DioramaStage {
     const dim = ctrl.dimFactor;
 
     const isSpeakerSlab = activeSpeaker !== null && activeSpeaker === ctrl.id;
-    const targetHoverLift = isSpeakerSlab
-      ? 0.24 + Math.sin(elapsed * 2.3) * 0.032
-      : activeSpeaker
-        ? -0.04
-        : 0;
+    const isSpotlightedSlab = activeSpotlight !== null && activeSpotlight === ctrl.id;
+    const targetHoverLift = isSpeakerSlab ? 0.24 : activeSpeaker ? -0.04 : 0;
     const targetHoverScale = isSpeakerSlab ? 1.06 : activeSpeaker ? 0.965 : 1.0;
     ctrl.hoverLift =
       delta > 0 ? THREE.MathUtils.damp(ctrl.hoverLift, targetHoverLift, 5.2, delta) : targetHoverLift;
@@ -2839,9 +3217,10 @@ export class DioramaStage {
       ? (2.6 + Math.sin(elapsed * 1.4) * 0.35) * dim
       : 0;
 
-    // Drought Dusty Amber Haze + Drifting Motes
-    ctrl.droughtHaze.visible = isDrought;
-    ctrl.droughtHazeMat.opacity = isDrought ? (0.09 + Math.sin(elapsed * 2.2) * 0.025) * dim : 0;
+    // Drought Dusty Amber Haze (softly glowing ONLY when spotlighted; never clutter resting slabs)
+    const showDroughtHaze = isSpotlightedSlab && isDrought;
+    ctrl.droughtHaze.visible = showDroughtHaze;
+    ctrl.droughtHazeMat.opacity = showDroughtHaze ? 0.06 * dim : 0;
     ctrl.droughtMotes.forEach((m, i) => {
       m.visible = isDrought;
       if (!isDrought) return;
@@ -3001,9 +3380,11 @@ export class DioramaStage {
     ctrl.unrestLightMat.emissiveIntensity =
       unrestStrength * (1.25 + Math.sin(elapsed * 7.5) * 0.8);
 
-    ctrl.warningHaze.visible = unrestActive;
-    ctrl.warningHazeMat.opacity = unrestActive
-      ? (0.14 + Math.sin(elapsed * 3.5) * 0.05) * unrestStrength
+    // Resting warning dome haze hidden unless this slab is actively spotlighted
+    const showWarningHaze = isSpotlightedSlab && unrestActive;
+    ctrl.warningHaze.visible = showWarningHaze;
+    ctrl.warningHazeMat.opacity = showWarningHaze
+      ? (0.08 + Math.sin(elapsed * 3.0) * 0.02) * unrestStrength
       : 0;
     ctrl.warningHazeMat.color.setHex(ctrl.curCrisis > 0.4 ? 0xef4444 : 0xf59e0b);
 
@@ -3075,9 +3456,10 @@ export class DioramaStage {
       ctrl.cityMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 7. Interactive Neighbor Border Event Layer (1947 / 1971 / 1996 / 2000s–2026)
-    ctrl.borderCutoffLine.visible = this.streetEraIndex === 0;
-    const showFlow = this.streetEraIndex === 2;
+    // 7. Interactive Neighbor Border Event Layer (West Bengal 1947 / 1971 / 1996 / 2000s–2026)
+    const isBengalBorder = this.region.id === 'westBengal';
+    ctrl.borderCutoffLine.visible = isBengalBorder && this.streetEraIndex === 0;
+    const showFlow = isBengalBorder && this.streetEraIndex === 2;
     ctrl.borderFlowDots.forEach((dot, idx) => {
       dot.visible = showFlow;
       if (showFlow) {
@@ -3086,18 +3468,50 @@ export class DioramaStage {
         dot.position.z = 1.12 + idx * 0.14;
       }
     });
-    ctrl.riverSplitMesh.visible = this.streetEraIndex === 5;
+    ctrl.riverSplitMesh.visible = isBengalBorder && this.streetEraIndex === 5;
     if (ctrl.riverSplitMesh.visible) {
       const pulse = 0.85 + Math.sin(elapsed * 3.8) * 0.25;
       ctrl.riverSplitMesh.scale.set(pulse, 1 + Math.sin(elapsed * 3.8) * 0.35, 1);
       ctrl.riverSplitMat.opacity = 0.55 + Math.sin(elapsed * 3.8) * 0.3;
     }
-    ctrl.freightPulseMesh.visible = this.streetEraIndex >= 6;
+    ctrl.freightPulseMesh.visible = isBengalBorder && this.streetEraIndex >= 6;
     if (ctrl.freightPulseMesh.visible) {
       const s = 0.8 + ((elapsed * 0.85) % 1) * 1.15;
       ctrl.freightPulseMesh.scale.setScalar(s);
       ctrl.freightPulseMat.opacity = Math.max(0.15, 0.9 - ((elapsed * 0.85) % 1) * 0.75);
       ctrl.freightPulseMat.color.setHex(ctrl.tgtWall > 0.5 ? 0xef4444 : 0x22c55e);
+    }
+
+    // 7b. Continental Frontier Borders (Pakistan LoC & Himalayan LAC status by era)
+    for (const fl of ctrl.frontierLayers) {
+      const st =
+        fl.statusByEra[Math.min(fl.statusByEra.length - 1, Math.max(0, this.streetEraIndex))] ??
+        'normal';
+      if (st === 'conflict') {
+        fl.mat.color.setHex(0xef4444);
+        fl.mat.opacity = 0.95 * dim;
+        fl.beaconMat.color.setHex(0xef4444);
+        fl.beaconMat.opacity = 0.95 * dim;
+        fl.beacons.forEach((b) => {
+          b.visible = true;
+          b.scale.setScalar(1.18);
+        });
+      } else if (st === 'tension') {
+        fl.mat.color.setHex(0xf59e0b);
+        fl.mat.opacity = 0.78 * dim;
+        fl.beaconMat.color.setHex(0xf59e0b);
+        fl.beaconMat.opacity = 0.82 * dim;
+        fl.beacons.forEach((b) => {
+          b.visible = true;
+          b.scale.setScalar(0.92);
+        });
+      } else {
+        fl.mat.color.setHex(0x38bdf8);
+        fl.mat.opacity = 0.38 * dim;
+        fl.beacons.forEach((b) => {
+          b.visible = false;
+        });
+      }
     }
   }
 
@@ -3109,7 +3523,14 @@ export class DioramaStage {
       const height = Math.max(rect.height, 240);
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
+      this.renderer.setPixelRatio(
+        this.recordingCaptureActive || this.isSoftwareGl
+          ? 1
+          : Math.min(window.devicePixelRatio, 2),
+      );
       this.renderer.setSize(width, height);
+      this.transitionCanvas.width = Math.round(width);
+      this.transitionCanvas.height = Math.round(height);
       if (this.focus === 'all' || this.focus === 'split') {
         this.updateHeroOverviewCamera();
       }
@@ -3228,7 +3649,15 @@ export class DioramaStage {
     const height = Math.max(1, size.y);
 
     if (this.stageMode === 'offices') {
-      this.officesWorld.render(this.renderer, width, height, elapsed, delta, this.focus);
+      this.officesWorld.render(
+        this.renderer,
+        width,
+        height,
+        elapsed,
+        delta,
+        this.focus,
+        this.shotProgress,
+      );
       return;
     }
 
@@ -3254,6 +3683,28 @@ export class DioramaStage {
         this.streetWorld.update(delta, elapsed, era, width / height, this.speedMult);
       }
       this.renderer.render(this.streetWorld.scene, this.streetWorld.camera);
+      return;
+    }
+
+    if (this.stageMode === 'lineup' && this.lineupScene && this.lineupCamera) {
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, width, height);
+      this.lineupCamera.aspect = width / height;
+      this.lineupCamera.updateProjectionMatrix();
+
+      const easeOut = this.shotProgress !== null ? 1 - Math.pow(1 - this.shotProgress, 3) : 0;
+      this.lineupCamera.position.set(0, 4.15 - easeOut * 0.25, 13.6 - easeOut * 0.9);
+      this.lineupCamera.lookAt(0, 1.85, 0);
+
+      for (const col of this.lineupColumns) {
+        col.curHeight = THREE.MathUtils.damp(col.curHeight, col.tgtHeight, 5.2, delta);
+        col.bar.scale.y = col.curHeight;
+        col.bar.position.y = 0.16 + col.curHeight / 2;
+        col.cap.position.y = 0.16 + col.curHeight + 0.06;
+        col.labelSprite.position.y = 0.16 + col.curHeight + 0.72;
+      }
+
+      this.renderer.render(this.lineupScene, this.lineupCamera);
       return;
     }
 
@@ -3308,7 +3759,7 @@ export class DioramaStage {
     const minGapX = (10 * 2) / viewW;
     const safeX = 0.94; // safe horizontal viewport margin (NDC)
     const safeTopY = 0.85;
-    const maxTagPx = 160;
+    const maxTagPx = 190;
 
     // Camera right & up vectors for estimating projected sprite half-extents
     this._calloutRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
@@ -3410,11 +3861,11 @@ export class DioramaStage {
       try {
         if (!this.contextLost) {
           const rawDelta = this.clock.getDelta();
-          const delta = Number.isFinite(rawDelta) ? Math.min(Math.max(rawDelta, 0), 0.1) : 0.016;
+          const delta = Number.isFinite(rawDelta) ? Math.min(Math.max(rawDelta, 0), 0.05) : 0.016;
           const rawElapsed = this.clock.getElapsedTime();
           const elapsed = Number.isFinite(rawElapsed) ? rawElapsed : 0;
 
-          if (this.stageMode === 'map') {
+          if (this.stageMode === 'map' && this.lightingPreset === 'dark') {
             this.atmosphere?.update(elapsed, this.lowestStability);
             const fog = this.scene.fog as THREE.FogExp2;
             const crisisNorm = THREE.MathUtils.clamp((45 - this.lowestStability) / 25, 0, 1);
@@ -3453,6 +3904,10 @@ export class DioramaStage {
           }
 
           if (this.stageMode === 'map' && !this.userControlling && this.focus !== 'split') {
+            // Monotonic 0 -> 1 ease-out zoom progression across each timed shot (zero ~3s repeating loop)
+            const shotEaseOut =
+              this.shotProgress !== null ? 1 - Math.pow(1 - this.shotProgress, 3) : 0;
+
             if (this.camTransitionT < 1 && delta > 0) {
               this.camTransitionT = Math.min(
                 1,
@@ -3461,34 +3916,47 @@ export class DioramaStage {
               const ease = easeInOutCubic(this.camTransitionT);
               this.camPosCurrent.lerpVectors(this.camPosStart, this.camPosTarget, ease);
               this.camTargetCurrent.lerpVectors(this.camTargetStart, this.camTargetTarget, ease);
-            } else if (this.coldOpenActive && delta > 0) {
-              this.camPosTarget.z = Math.max(4.6, this.camPosTarget.z + this.coldOpenPushZSpeed * delta);
-              this.camPosTarget.y = Math.max(3.2, this.camPosTarget.y + this.coldOpenPushYSpeed * delta);
-              this.camPosCurrent.lerp(this.camPosTarget, Math.min(1, delta * 5.2));
-              this.camTargetCurrent.lerp(this.camTargetTarget, Math.min(1, delta * 5.2));
-            } else {
-              const breathX = Math.sin(elapsed * 0.38) * (this.focus === 'all' ? 0.24 : 0.14);
-              const breathY = Math.cos(elapsed * 0.29) * (this.focus === 'all' ? 0.13 : 0.08);
-              const zoomBeat = Math.sin(elapsed * 0.17) * (this.focus === 'all' ? 0.25 : 0.18);
+            } else if (this.coldOpenActive) {
+              const pushScale = this.shotProgress !== null ? shotEaseOut : 1;
+              const goalZ = Math.max(
+                4.6,
+                this.camPosTarget.z + this.coldOpenPushZSpeed * 2.2 * pushScale,
+              );
+              const goalY = Math.max(
+                3.2,
+                this.camPosTarget.y + this.coldOpenPushYSpeed * 2.2 * pushScale,
+              );
               this.camPosCurrent.x = THREE.MathUtils.damp(
                 this.camPosCurrent.x,
-                this.camPosTarget.x + breathX,
-                3.0,
+                this.camPosTarget.x,
+                4.5,
+                delta,
+              );
+              this.camPosCurrent.y = THREE.MathUtils.damp(this.camPosCurrent.y, goalY, 4.5, delta);
+              this.camPosCurrent.z = THREE.MathUtils.damp(this.camPosCurrent.z, goalZ, 4.5, delta);
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-5.2 * delta));
+            } else {
+              const dollyZ = (this.focus === 'all' ? -0.95 : -0.6) * shotEaseOut;
+              const dollyY = (this.focus === 'all' ? -0.24 : -0.16) * shotEaseOut;
+              this.camPosCurrent.x = THREE.MathUtils.damp(
+                this.camPosCurrent.x,
+                this.camPosTarget.x,
+                4.0,
                 delta,
               );
               this.camPosCurrent.y = THREE.MathUtils.damp(
                 this.camPosCurrent.y,
-                this.camPosTarget.y + breathY,
-                3.0,
+                this.camPosTarget.y + dollyY,
+                4.0,
                 delta,
               );
               this.camPosCurrent.z = THREE.MathUtils.damp(
                 this.camPosCurrent.z,
-                this.camPosTarget.z + zoomBeat,
-                3.0,
+                this.camPosTarget.z + dollyZ,
+                4.0,
                 delta,
               );
-              this.camTargetCurrent.lerp(this.camTargetTarget, Math.min(1, delta * 3.6));
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.2 * delta));
             }
 
             if (
@@ -3509,11 +3977,51 @@ export class DioramaStage {
           } else if (this.stageMode === 'map' && this.userControlling) {
             this.camPosCurrent.copy(this.camera.position);
             this.camTargetCurrent.copy(this.controls.target);
+            this.controls.dampingFactor = 1 - Math.exp(-4.5 * delta);
             this.controls.update();
           }
 
           this.updateHorizonArch(elapsed, delta);
           this.resolveCalloutLayout();
+
+          if (this.pendingStageMode !== null) {
+            const nextMode = this.pendingStageMode;
+            this.pendingStageMode = null;
+            if (this.transitionCtx) {
+              this.renderScene(delta, elapsed, anyCrisis);
+              try {
+                const tw = Math.max(1, this.transitionCanvas.width);
+                const th = Math.max(1, this.transitionCanvas.height);
+                this.transitionCtx.clearRect(0, 0, tw, th);
+                this.transitionCtx.drawImage(this.renderer.domElement, 0, 0, tw, th);
+                this.transitionCanvas.style.transition = 'none';
+                this.transitionCanvas.style.opacity = '1';
+                // Trigger composite fade-out over 300ms ease-out starting on the next paint
+                void this.transitionCanvas.offsetWidth;
+                this.transitionCanvas.style.transition =
+                  'opacity 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+                this.transitionCanvas.style.opacity = '0';
+                if (this.transitionClearTimerId !== null) {
+                  window.clearTimeout(this.transitionClearTimerId);
+                }
+                this.transitionClearTimerId = window.setTimeout(() => {
+                  this.transitionClearTimerId = null;
+                  if (this.transitionCtx) {
+                    this.transitionCtx.clearRect(
+                      0,
+                      0,
+                      this.transitionCanvas.width,
+                      this.transitionCanvas.height,
+                    );
+                  }
+                }, 340);
+              } catch {
+                // Ignore transient crossfade canvas draw error
+              }
+            }
+            this.stageMode = nextMode;
+          }
+
           this.renderScene(delta, elapsed, anyCrisis);
         }
       } catch (err) {
@@ -3568,6 +4076,14 @@ export class DioramaStage {
     this.disposableTextures.forEach((t) => t.dispose());
     this.pmremEnv.dispose();
     this.renderer.dispose();
+
+    if (this.transitionClearTimerId !== null) {
+      window.clearTimeout(this.transitionClearTimerId);
+      this.transitionClearTimerId = null;
+    }
+    if (this.transitionCanvas.parentNode === this.container) {
+      this.container.removeChild(this.transitionCanvas);
+    }
 
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

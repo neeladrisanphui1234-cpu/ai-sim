@@ -1,18 +1,24 @@
 interface HorizonEraClockProps {
   eraLabel: string;
-  eraProgress: number;
+  isEraLock?: boolean;
+  eraProgress?: number;
   isTurnZero?: boolean;
 }
 
 export function HorizonEraClock({
   eraLabel,
+  isEraLock,
   eraProgress,
   isTurnZero = false,
 }: HorizonEraClockProps) {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(eraProgress) ? eraProgress : 0));
-  const isEraLock = !isTurnZero && clamped >= 0.9;
+  const locked =
+    typeof isEraLock === 'boolean'
+      ? isEraLock && !isTurnZero
+      : !isTurnZero &&
+        Math.max(0, Math.min(1, Number.isFinite(eraProgress) ? (eraProgress as number) : 0)) >=
+          0.9;
 
-  if (!isEraLock) {
+  if (!locked) {
     return null;
   }
 

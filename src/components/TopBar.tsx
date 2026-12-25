@@ -24,11 +24,18 @@ import {
   ChevronDown,
   Package,
   SlidersHorizontal,
+  Sun,
+  Moon,
+  LayoutGrid,
+  Minimize2,
+  Maximize2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   CameraFocus,
   DocumentaryChartType,
+  HudMode,
+  LightingPreset,
   ModelLane,
   OverlayType,
   StageMode,
@@ -87,6 +94,10 @@ interface TopBarProps {
   onStartRecordVideo: (target: 'era' | 'script') => void;
   onStopRecordVideo: () => void;
   onSelectVoiceoverFile: (file: File | null) => void;
+  hudMode?: HudMode;
+  onToggleHudMode?: () => void;
+  lightingPreset?: LightingPreset;
+  onToggleLightingPreset?: () => void;
 }
 
 export function TopBar({
@@ -135,6 +146,10 @@ export function TopBar({
   onToggleCleanRecord,
   onStartRecordVideo,
   onStopRecordVideo,
+  hudMode = 'full',
+  onToggleHudMode,
+  lightingPreset = 'dark',
+  onToggleLightingPreset,
 }: TopBarProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [renderMenuOpen, setRenderMenuOpen] = useState(false);
@@ -191,7 +206,7 @@ export function TopBar({
             value={regionId}
             onChange={(e) => onSelectRegionId(e.target.value)}
             title="Switch Region / State Config"
-            className="hidden sm:block bg-[#141a29] border border-slate-700/80 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-200 focus:outline-none focus:border-amber-400/70 max-w-[140px] truncate cursor-pointer shrink-0"
+            className="hidden sm:block bg-[#141a29] border border-slate-700/80 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-200 focus:outline-none focus:border-amber-400/70 max-w-[200px] whitespace-nowrap cursor-pointer shrink-0"
           >
             {regions.map((r) => (
               <option key={r.id} value={r.id} className="bg-[#0b0f1c] text-slate-100">
@@ -211,10 +226,10 @@ export function TopBar({
         {voiceoverFileName && !cleanRecordMode && (
           <span
             title={`Loaded Master Audio: ${voiceoverFileName}`}
-            className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300 max-w-[170px] truncate"
+            className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300 max-w-[260px] whitespace-nowrap"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
-            <span className="truncate">{voiceoverFileName}</span>
+            <span className="whitespace-nowrap">{voiceoverFileName}</span>
           </span>
         )}
       </div>
@@ -489,6 +504,18 @@ export function TopBar({
                     </button>
                     <button
                       type="button"
+                      onClick={() => onSelectStageMode(stageMode === 'lineup' ? 'map' : 'lineup')}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                        stageMode === 'lineup'
+                          ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                          : 'bg-[#141c2e] border-slate-700/70 text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5 text-sky-300" />
+                      <span>Lineup</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={onToggleMovieMode}
                       className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
                         movieMode && !moviePaused
@@ -719,6 +746,42 @@ export function TopBar({
                     <Video className="w-3.5 h-3.5" />
                     <span>Record Video</span>
                   </button>
+                  {onToggleLightingPreset && (
+                    <button
+                      type="button"
+                      onClick={onToggleLightingPreset}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                        lightingPreset === 'daylight'
+                          ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                          : 'bg-[#141c2e] border-slate-700/70 text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {lightingPreset === 'daylight' ? (
+                        <Sun className="w-3.5 h-3.5 text-amber-300" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5 text-sky-300" />
+                      )}
+                      <span>{lightingPreset === 'daylight' ? 'Daylight' : 'Dark Set'}</span>
+                    </button>
+                  )}
+                  {onToggleHudMode && (
+                    <button
+                      type="button"
+                      onClick={onToggleHudMode}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                        hudMode === 'minimal'
+                          ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                          : 'bg-[#141c2e] border-slate-700/70 text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {hudMode === 'minimal' ? (
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Minimize2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{hudMode === 'minimal' ? 'Minimal HUD' : 'Full HUD'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}

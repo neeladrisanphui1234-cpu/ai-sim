@@ -42,6 +42,22 @@ export interface RegionSceneLabels {
   finalYearFallback: string;
 }
 
+export type FrontierBorderStatus = 'normal' | 'tension' | 'conflict';
+
+export interface RegionFrontierBorder {
+  id: 'pakistanBorder' | 'chinaBorder' | string;
+  label: string;
+  pointsXZ: [number, number][];
+  statusByEra: FrontierBorderStatus[];
+}
+
+export interface RegionMountainPeak {
+  x: number;
+  z: number;
+  r: number;
+  h: number;
+}
+
 export interface RegionGeoConfig {
   primaryOutlineXZ: [number, number][];
   borderPolylineXZ: [number, number][];
@@ -50,6 +66,9 @@ export interface RegionGeoConfig {
   riverElevationY: number;
   landmarks: RegionLandmarks;
   sceneLabels: RegionSceneLabels;
+  mountainPeaks?: RegionMountainPeak[];
+  frontierBorders?: RegionFrontierBorder[];
+  podiumPosXZ?: [number, number];
 }
 
 export interface RegionStartingBaseline extends EraEntry {

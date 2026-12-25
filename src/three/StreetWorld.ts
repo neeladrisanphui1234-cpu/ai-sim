@@ -411,6 +411,8 @@ export class StreetWorld {
   private accentLight: THREE.PointLight;
   private currentSignature = '';
   private activeKind: GroundSceneKind = 'street';
+  private camPosCurrent = new THREE.Vector3(2.1, 2.45, 10.8);
+  private camPosDesired = new THREE.Vector3(2.1, 2.45, 10.8);
 
   constructor(aspect: number) {
     this.scene = new THREE.Scene();
@@ -1256,7 +1258,7 @@ export class StreetWorld {
     speedMult = 1,
   ): void {
     const safeEra = era ?? FALLBACK_GROUND_ERA;
-    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0.016;
+    const safeDelta = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.05) : 0.016;
     const safeAspect = Number.isFinite(aspect) && aspect > 0.01 ? aspect : 16 / 9;
     delta = safeDelta;
 
@@ -1351,11 +1353,14 @@ export class StreetWorld {
       });
     }
 
-    this.camera.position.set(
+    this.camPosDesired.set(
       2.1 + Math.sin(elapsed * 0.34) * 0.45,
       2.45 + Math.cos(elapsed * 0.26) * 0.12,
       10.8 + Math.sin(elapsed * 0.2) * 0.65,
     );
+    const camAlpha = delta > 0 ? 1 - Math.exp(-5.0 * delta) : 1;
+    this.camPosCurrent.lerp(this.camPosDesired, camAlpha);
+    this.camera.position.copy(this.camPosCurrent);
     this.camera.lookAt(-0.2, 1.38, -3.5);
   }
 

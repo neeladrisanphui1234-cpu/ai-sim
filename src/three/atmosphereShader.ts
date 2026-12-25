@@ -164,7 +164,7 @@ export function drawDynamicCalloutPill(
   if (compact) {
     ctx.font = '700 26px "JetBrains Mono", monospace';
     const measuredW = ctx.measureText(text).width;
-    const targetW = Math.min(440, Math.max(196, Math.ceil(measuredW + 58)));
+    const targetW = Math.min(560, Math.max(196, Math.ceil(measuredW + 64)));
     if (canvas.width !== targetW) {
       canvas.width = targetW;
     }
@@ -195,7 +195,7 @@ export function drawDynamicCalloutPill(
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isCrisis ? '#fecaca' : '#f1f5f9';
     ctx.font = '700 25px "JetBrains Mono", monospace';
-    ctx.fillText(text, padX + 34, h / 2 + 1, w - (padX + 50));
+    ctx.fillText(text, padX + 34, h / 2 + 1);
 
     return w / h;
   }
