@@ -343,3 +343,137 @@
 .fork-break-pulse {
   animation: forkBreakPulse 1.05s 650ms ease-in-out infinite;
 }
+
+/* === Editorial 2D Silhouette Cutscene Micro-Motion (organic, 60fps-safe) === */
+@keyframes silBreathe {
+  0%, 100% {
+    transform: translateY(0) scaleY(1);
+  }
+  50% {
+    transform: translateY(-1.2px) scaleY(1.018);
+  }
+}
+
+.sil-breathe {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: silBreathe 3.2s ease-in-out infinite;
+}
+
+@keyframes silWalkBob {
+  0%, 100% {
+    transform: translateY(0) rotate(2.5deg);
+  }
+  50% {
+    transform: translateY(-2.8px) rotate(4.2deg);
+  }
+}
+
+.sil-walk-bob {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: silWalkBob 0.72s ease-in-out infinite;
+}
+
+@keyframes silCropSway {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+.sil-crop-sway {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: silCropSway 2.9s ease-in-out infinite;
+}
+
+@keyframes silBarDrop {
+  0% {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+  65% {
+    transform: translateY(4%);
+    opacity: 1;
+  }
+  84% {
+    transform: translateY(-2%);
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sil-bar-drop {
+  animation: silBarDrop 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes silSmokeDrift {
+  0% {
+    transform: translate(0, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate(24px, -32px) scale(1.7);
+    opacity: 0;
+  }
+}
+
+.sil-smoke-drift {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: silSmokeDrift 3.6s ease-out infinite;
+}
+
+@keyframes silTrainGlide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-230px);
+  }
+}
+
+.sil-train-glide {
+  animation: silTrainGlide 5.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes silLampOut {
+  0%, 55% {
+    opacity: 0.95;
+  }
+  68% {
+    opacity: 0.2;
+  }
+  76% {
+    opacity: 0.72;
+  }
+  88%, 100% {
+    opacity: 0.08;
+  }
+}
+
+.sil-lamp-out {
+  animation: silLampOut 3.4s ease-in-out forwards;
+}
+
+@keyframes silWindowBlink {
+  0%, 70%, 100% {
+    opacity: 0.85;
+  }
+  75%, 88% {
+    opacity: 0.22;
+  }
+}
+
+.sil-window-blink {
+  animation: silWindowBlink 4.2s ease-in-out infinite;
+}
+

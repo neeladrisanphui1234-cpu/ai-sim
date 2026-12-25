@@ -38,6 +38,8 @@ import { SpotlightZoomOverlay } from './components/SpotlightZoomOverlay';
 import { HorizonEraClock } from './components/HorizonEraClock';
 import { ForkCueOverlay } from './components/ForkCueOverlay';
 import { FamiliesOverlay } from './components/FamiliesOverlay';
+import { SilhouetteCutscene } from './components/SilhouetteCutscene';
+import type { StoryCutsceneSpec } from './types/episode';
 import { VIGNETTE_REGISTRY } from './vignettes/types';
 import { RaceSparkline } from './components/RaceSparkline';
 import { BottomStatStrips } from './components/BottomStatStrips';
@@ -130,6 +132,7 @@ function AppInner() {
     useState<SpotlightMetric | null>(null);
   const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
   const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
+  const [activeCutscene, setActiveCutscene] = useState<StoryCutsceneSpec | null>(null);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
   );
@@ -681,6 +684,7 @@ function AppInner() {
         setEraIndex(safeEra);
         setActiveSpotlightMetric(shot.spotlightMetric ?? null);
         setActiveForkCue(shot.forkCue ?? null);
+        setActiveCutscene(shot.cutscene ?? null);
         if (shot.familyId) {
           setActiveFamilyId(shot.familyId);
         }
@@ -1829,8 +1833,32 @@ function AppInner() {
           <ForkCueOverlay
             key={`${activeForkCue}-${eraIndex}`}
             cueId={activeForkCue}
+            progress={eraProgress}
             onClose={() => setActiveForkCue(null)}
           />
+        )}
+
+        {/* Optional Story JSON Editorial Silhouette Cutscene */}
+        {activeCutscene && !activeForkCue && overlay === 'none' && (
+          <div
+            role="region"
+            aria-label={`Cutscene: ${activeCutscene.label ?? activeCutscene.sceneType}`}
+            className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-25 w-[min(600px,92vw)] fork-card-enter"
+          >
+            <div className="pointer-events-auto rounded-2xl border border-slate-700/80 bg-[#090f1d]/92 backdrop-blur-md p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+              <SilhouetteCutscene
+                sceneType={activeCutscene.sceneType}
+                leftCount={activeCutscene.leftCount}
+                rightCount={activeCutscene.rightCount}
+                outcome={activeCutscene.outcome}
+                label={activeCutscene.label}
+                sublabel={activeCutscene.sublabel}
+                era={currentEraLabel}
+                accentColor={activeCutscene.accentColor}
+                progress={eraProgress}
+              />
+            </div>
+          </div>
         )}
 
         {/* V2 Shared-World Civ Mode Territory & Chokepoint Inspector */}
@@ -2337,6 +2365,7 @@ function AppInner() {
           eras={episode.eras}
           eraIndex={eraIndex}
           initialFamilyId={activeFamilyId}
+          progress={eraProgress}
           onClose={() => setOverlay('none')}
         />
       )}

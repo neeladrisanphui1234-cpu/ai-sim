@@ -262,6 +262,34 @@ export type FamilyId =
   | 'petrapole_border'
   | 'kolkata_student';
 
+export type CutsceneSceneType =
+  | 'unrest'
+  | 'family_fate'
+  | 'border_crossing'
+  | 'factory_exit'
+  | 'freight_equalization'
+  | 'jyoti_basu_1996'
+  | 'jangalmahal_rail_2010';
+
+export type CutsceneOutcome =
+  | 'bars'
+  | 'standoff'
+  | 'disperse'
+  | 'field'
+  | 'office'
+  | 'factory_gate'
+  | 'loss';
+
+export interface StoryCutsceneSpec {
+  sceneType: CutsceneSceneType;
+  leftCount?: number;
+  rightCount?: number;
+  outcome?: CutsceneOutcome;
+  label?: string;
+  sublabel?: string;
+  accentColor?: string;
+}
+
 export interface StoryShot {
   eraIndex: number;
   mode: StoryShotMode;
@@ -273,6 +301,7 @@ export interface StoryShot {
   vignette?: VignetteId;
   forkCue?: ForkCueId;
   familyId?: FamilyId;
+  cutscene?: StoryCutsceneSpec;
   durationMs?: number;
   tStart?: number;
   tEnd?: number;
@@ -535,6 +564,50 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
           ? 'kolkata_student'
           : undefined;
 
+  const VALID_CUTSCENE_TYPES: CutsceneSceneType[] = [
+    'unrest',
+    'family_fate',
+    'border_crossing',
+    'factory_exit',
+    'freight_equalization',
+    'jyoti_basu_1996',
+    'jangalmahal_rail_2010',
+  ];
+  const VALID_CUTSCENE_OUTCOMES: CutsceneOutcome[] = [
+    'bars',
+    'standoff',
+    'disperse',
+    'field',
+    'office',
+    'factory_gate',
+    'loss',
+  ];
+  let cutscene: StoryCutsceneSpec | undefined;
+  if (obj.cutscene && typeof obj.cutscene === 'object') {
+    const c = obj.cutscene as Record<string, unknown>;
+    const st = typeof c.sceneType === 'string' ? c.sceneType.trim() : '';
+    if (VALID_CUTSCENE_TYPES.includes(st as CutsceneSceneType)) {
+      const oc = typeof c.outcome === 'string' ? c.outcome.trim() : '';
+      cutscene = {
+        sceneType: st as CutsceneSceneType,
+        ...(typeof c.leftCount === 'number' && Number.isFinite(c.leftCount)
+          ? { leftCount: Math.max(1, Math.min(16, Math.round(c.leftCount))) }
+          : {}),
+        ...(typeof c.rightCount === 'number' && Number.isFinite(c.rightCount)
+          ? { rightCount: Math.max(0, Math.min(8, Math.round(c.rightCount))) }
+          : {}),
+        ...(VALID_CUTSCENE_OUTCOMES.includes(oc as CutsceneOutcome)
+          ? { outcome: oc as CutsceneOutcome }
+          : {}),
+        ...(typeof c.label === 'string' && c.label.trim() ? { label: c.label.trim() } : {}),
+        ...(typeof c.sublabel === 'string' && c.sublabel.trim() ? { sublabel: c.sublabel.trim() } : {}),
+        ...(typeof c.accentColor === 'string' && c.accentColor.trim()
+          ? { accentColor: c.accentColor.trim() }
+          : {}),
+      };
+    }
+  }
+
   return {
     eraIndex,
     mode,
@@ -546,6 +619,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(vignette ? { vignette } : {}),
     ...(forkCue ? { forkCue } : {}),
     ...(familyId ? { familyId } : {}),
+    ...(cutscene ? { cutscene } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))

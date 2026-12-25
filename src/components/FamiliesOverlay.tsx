@@ -2,13 +2,31 @@ import { useEffect, useMemo, useState } from 'react';
 import { Users, X } from 'lucide-react';
 import { ModelLane } from '../types/episode';
 import { useRegion } from '../regions/RegionContext';
+import { SilhouetteCutscene, SilhouetteOutcome } from './SilhouetteCutscene';
 
 interface FamiliesOverlayProps {
   models: ModelLane[];
   eras: string[];
   eraIndex: number;
   initialFamilyId?: string | null;
+  progress?: number;
   onClose: () => void;
+}
+
+function resolveFamilyOutcome(familyId: string, modelId: string, beatText: string): SilhouetteOutcome {
+  const lower = beatText.toLowerCase();
+  if (lower.includes('loses') || lower.includes('displaced') || lower.includes('dies') || lower.includes('fled') || lower.includes('ruined')) {
+    return 'loss';
+  }
+  if (lower.includes('sector v') || lower.includes('tech') || lower.includes('engineer') || lower.includes('office') || lower.includes('school') || lower.includes('college')) {
+    return 'office';
+  }
+  if (lower.includes('mill') || lower.includes('factory') || lower.includes('plant') || lower.includes('steel') || lower.includes('shut')) {
+    return 'factory_gate';
+  }
+  if (familyId === 'kolkata_student') return modelId === 'grok' ? 'factory_gate' : 'office';
+  if (familyId === 'petrapole_border') return 'field';
+  return 'field';
 }
 
 function resolveFamilyKey(raw: string | null | undefined, availableIds: string[]): string {
@@ -29,6 +47,7 @@ export function FamiliesOverlay({
   eras,
   eraIndex,
   initialFamilyId,
+  progress,
   onClose,
 }: FamiliesOverlayProps) {
   const { region } = useRegion();
@@ -145,30 +164,41 @@ export function FamiliesOverlay({
                         : 'bg-[#101727] border-slate-700/85'
                     }`}
                   >
-                    {/* Column Header */}
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-3 h-3 rounded-sm shrink-0"
-                          style={{ backgroundColor: m.color }}
-                        />
-                        <span className="font-[var(--font-display)] text-sm font-bold text-white truncate">
-                          {isReal ? 'REAL HISTORY' : m.name}
-                        </span>
+                      {/* Column Header */}
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-3 h-3 rounded-sm shrink-0"
+                            style={{ backgroundColor: m.color }}
+                          />
+                          <span className="font-[var(--font-display)] text-sm font-bold text-white truncate">
+                            {isReal ? 'REAL HISTORY' : m.name}
+                          </span>
+                        </div>
+                        {isReal ? (
+                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-stone-800 text-stone-200 border border-stone-500/80 shrink-0">
+                            EST.
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0">
+                            #{colIdx + 1}
+                          </span>
+                        )}
                       </div>
-                      {isReal ? (
-                        <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-stone-800 text-stone-200 border border-stone-500/80 shrink-0">
-                          EST.
-                        </span>
-                      ) : (
-                        <span className="font-mono text-[10px] font-semibold text-slate-400 shrink-0">
-                          #{colIdx + 1}
-                        </span>
-                      )}
-                    </div>
 
-                    {/* Vertical Animated Progression Line: 1947 -> Active Era -> 2026 Outcome */}
-                    <div className="relative pl-5 flex flex-col justify-between gap-4 flex-1">
+                      {/* Editorial 2D Silhouette Header (same 3 recurring figures across all 4 worlds) */}
+                      <SilhouetteCutscene
+                        sceneType="family_fate"
+                        outcome={resolveFamilyOutcome(activeFamily.id, m.id, activeBeat)}
+                        era={activeEraLabel}
+                        accentColor={accentColor}
+                        progress={progress}
+                        isArchival={isReal}
+                        compact
+                      />
+
+                      {/* Vertical Animated Progression Line: 1947 -> Active Era -> 2026 Outcome */}
+                      <div className="relative pl-5 flex flex-col justify-between gap-2.5 flex-1">
                       {/* Animated vertical connector track */}
                       <div
                         aria-hidden="true"
