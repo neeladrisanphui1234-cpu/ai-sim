@@ -17,7 +17,10 @@ export type UiSfxKind =
   | 'typing_tick'
   | 'dial_wipe'
   | 'odometer_tick'
-  | 'roll_tick';
+  | 'roll_tick'
+  | 'key_click'
+  | 'mouse_click'
+  | 'paper_rustle';
 
 const SFX_MASTER_LEVEL = 0.22;
 const MAX_CONCURRENT_VOICES = 5;
@@ -31,6 +34,9 @@ const MIN_INTERVAL_MS: Record<UiSfxKind, number> = {
   dial_wipe: 220,
   odometer_tick: 70,
   roll_tick: 110,
+  key_click: 65,
+  mouse_click: 120,
+  paper_rustle: 160,
 };
 
 let sharedCtx: AudioContext | null = null;
@@ -411,6 +417,84 @@ export function playUiSfx(kind: UiSfxKind): void {
         acquireVoice(osc, 40);
         osc.start(now);
         osc.stop(now + 0.036);
+        break;
+      }
+
+      case 'key_click': {
+        // Subtle tactile mechanical keycap thock
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1650 + Math.random() * 240, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.016);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.13, now + 0.002);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+        osc.connect(gain);
+        gain.connect(sfxGain);
+        acquireVoice(osc, 28);
+        osc.start(now);
+        osc.stop(now + 0.024);
+        break;
+      }
+
+      case 'mouse_click': {
+        // Crisp switch down + micro release transient
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(2200, now);
+        osc.frequency.exponentialRampToValueAtTime(840, now + 0.02);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.002);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+        osc.connect(gain);
+        gain.connect(sfxGain);
+        acquireVoice(osc, 35);
+        osc.start(now);
+        osc.stop(now + 0.03);
+
+        if (noiseBuffer && activeVoices < MAX_CONCURRENT_VOICES) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2800, now);
+          bp.Q.value = 1.6;
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.0001, now);
+          nGain.gain.linearRampToValueAtTime(0.16, now + 0.002);
+          nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+          src.connect(bp);
+          bp.connect(nGain);
+          nGain.connect(sfxGain);
+          acquireVoice(src, 30);
+          src.start(now, Math.random() * 0.4, 0.025);
+        }
+        break;
+      }
+
+      case 'paper_rustle': {
+        // Quiet filtered paper slide across dark desk
+        if (noiseBuffer) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 0.9;
+          bp.frequency.setValueAtTime(1150, now);
+          bp.frequency.exponentialRampToValueAtTime(2350, now + 0.045);
+          bp.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+          const rustleGain = ctx.createGain();
+          rustleGain.gain.setValueAtTime(0.0001, now);
+          rustleGain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+          rustleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+          src.connect(bp);
+          bp.connect(rustleGain);
+          rustleGain.connect(sfxGain);
+          acquireVoice(src, 135);
+          src.start(now, Math.random() * 0.4, 0.13);
+        }
         break;
       }
     }

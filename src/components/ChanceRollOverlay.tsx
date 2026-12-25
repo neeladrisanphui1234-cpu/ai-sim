@@ -50,7 +50,7 @@ export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps
     <div
       role="region"
       aria-label={`Chance Roll: ${roll.title} (${label})`}
-      className="pointer-events-none fixed inset-x-0 top-1/2 -translate-y-1/2 z-30 flex justify-center px-6"
+      className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-30 box-border flex justify-center px-[20px]"
     >
       <div
         className="relative w-full max-w-xl rounded-2xl border border-slate-700/85 bg-[#0f172a]/95 px-6 py-5 shadow-[0_26px_70px_rgba(0,0,0,0.7)]"
@@ -108,7 +108,7 @@ export function ChanceRollOverlay({ roll, shotProgress }: ChanceRollOverlayProps
 
         {showStamp && (
           <div
-            className="absolute -top-4 -right-3 rounded-md border-[3px] px-4 py-1.5 font-[var(--font-display)] text-xl md:text-2xl font-black uppercase tracking-[0.12em] bg-[#0f172a]/95 shadow-2xl"
+            className="absolute top-2 right-3 rounded-md border-[3px] px-3.5 py-1 font-[var(--font-display)] text-lg md:text-xl font-black uppercase tracking-[0.12em] bg-[#0f172a]/95 shadow-2xl"
             style={{
               borderColor: stampColor,
               color: stampColor,

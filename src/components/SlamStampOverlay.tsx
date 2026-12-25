@@ -29,11 +29,12 @@ export function SlamStampOverlay({ stamp, shotElapsedSec }: SlamStampOverlayProp
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 1.0);
   const text = stamp.text.trim().toUpperCase();
   const color = stamp.color || PRESET_COLORS[text] || '#ef4444';
+  const isCenter = stamp.position !== 'top-right' && stamp.position !== 'bottom-right';
   const posClass =
     stamp.position === 'top-right'
-      ? 'right-8 top-20'
+      ? 'right-[20px] top-[20px]'
       : stamp.position === 'bottom-right'
-        ? 'right-8 bottom-28'
+        ? 'right-[20px] bottom-[96px]'
         : 'left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2';
 
   const slamT = clamp01(t / 0.18);
@@ -58,7 +59,8 @@ export function SlamStampOverlay({ stamp, shotElapsedSec }: SlamStampOverlayProp
     <div
       role="status"
       aria-label={`Stamp: ${text}`}
-      className={`pointer-events-none fixed ${posClass} z-[35]`}
+      className={`pointer-events-none absolute ${posClass} z-[35] box-border max-w-[calc(100%-40px)]`}
+      style={isCenter ? undefined : undefined}
     >
       <div
         className="rounded-lg border-[4px] px-6 py-2.5 bg-[#0f172a]/72 shadow-[0_18px_46px_rgba(0,0,0,0.55)]"

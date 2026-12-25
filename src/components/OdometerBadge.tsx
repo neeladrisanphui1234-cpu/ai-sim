@@ -32,16 +32,16 @@ export function OdometerBadge({ odometer, shotProgress }: OdometerBadgeProps) {
 
   const posClass =
     odometer.position === 'top-right'
-      ? 'right-5 top-14'
+      ? 'right-[20px] top-[20px]'
       : odometer.position === 'bottom-left'
-        ? 'left-5 bottom-16'
-        : 'left-5 top-14';
+        ? 'left-[20px] bottom-[96px]'
+        : 'left-[20px] top-[20px]';
 
   return (
     <aside
       role="status"
       aria-label={`${odometer.label}: ${prefix}${to}${suffix}`}
-      className={`pointer-events-none fixed ${posClass} z-30 rounded-xl border border-slate-700/85 bg-[#0f172a]/94 px-4 py-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.6)]`}
+      className={`pointer-events-none absolute ${posClass} z-30 box-border max-w-[min(360px,calc(100%-40px))] rounded-xl border border-slate-700/85 bg-[#0f172a]/94 px-4 py-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.6)]`}
       style={{
         opacity: cardT,
         transform: `translate3d(0, ${lerp(8, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,

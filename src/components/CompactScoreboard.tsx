@@ -7,6 +7,7 @@ interface CompactScoreboardProps {
   models: ModelLane[];
   eraIndex: number;
   isTurnZero?: boolean;
+  scoreOverrides?: Record<string, number> | null;
   shotProgress?: number;
   shotElapsedSec?: number;
 }
@@ -21,6 +22,7 @@ export function CompactScoreboard({
   models,
   eraIndex,
   isTurnZero = false,
+  scoreOverrides = null,
   shotProgress,
   shotElapsedSec,
 }: CompactScoreboardProps) {
@@ -35,7 +37,16 @@ export function CompactScoreboard({
           const curEra = isTurnZero ? m.eras[0] : (m.eras[eraIndex] ?? m.eras[0]);
           const prevEra =
             !isTurnZero && eraIndex > 0 ? m.eras[eraIndex - 1] ?? curEra : curEra;
-          const score = curEra ? computeFinalAverage(curEra) : 0;
+          const overrideScore =
+            scoreOverrides && typeof scoreOverrides[m.id] === 'number'
+              ? scoreOverrides[m.id]
+              : null;
+          const score =
+            overrideScore !== null
+              ? overrideScore
+              : curEra
+                ? computeFinalAverage(curEra)
+                : 0;
           const prevScore = prevEra ? computeFinalAverage(prevEra) : score;
           const delta = Number((score - prevScore).toFixed(1));
           return {
@@ -52,7 +63,7 @@ export function CompactScoreboard({
     <aside
       role="region"
       aria-label={scoreboard.title || 'Faction Scoreboard'}
-      className="pointer-events-none fixed left-1/2 top-1/2 z-30 w-[min(460px,92vw)] rounded-2xl border border-slate-700/85 bg-[#0f172a]/96 px-5 py-4 shadow-[0_26px_70px_rgba(0,0,0,0.72)]"
+      className="pointer-events-none absolute left-1/2 top-1/2 z-30 box-border w-[min(460px,calc(100%-40px))] rounded-2xl border border-slate-700/85 bg-[#0f172a]/96 px-5 py-4 shadow-[0_26px_70px_rgba(0,0,0,0.72)]"
       style={{
         opacity: cardT,
         transform: `translate3d(-50%, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,

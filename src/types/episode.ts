@@ -455,6 +455,23 @@ export interface SplitCompareSpec {
   items: SplitCompareItem[];
 }
 
+export interface DeskIntroTabSpec {
+  id: 'chatgpt' | 'claude' | 'grok' | string;
+  label: string;
+  color: string;
+  prompt: string;
+  response: string;
+}
+
+export interface DeskIntroSpec {
+  enabled: boolean;
+  slamTitle?: string;
+  slamSubtitle?: string;
+  highlights?: string[];
+  url?: string;
+  tabs?: DeskIntroTabSpec[];
+}
+
 /* === Lightweight Seek-Synced 2D SVG Map-Event Overlay Types === */
 export interface MapEventPulseRing {
   kind: 'pulse_ring';
@@ -593,6 +610,7 @@ export interface StoryShot {
   eraIndex: number;
   mode: StoryShotMode;
   focus?: CameraFocus;
+  activeOffice?: CameraFocus;
   cam?: string;
   territoryId?: string;
   hotspotId?: string;
@@ -613,6 +631,7 @@ export interface StoryShot {
   headline?: string;
   sub?: string;
   borderEvent?: string;
+  scores?: Record<string, number>;
   dataSlide?: DataSlideSpec;
   callout?: FloatingCalloutSpec;
   floatingCallout?: FloatingCalloutSpec;
@@ -632,6 +651,7 @@ export interface StoryShot {
   cutawayPlate?: CutawayPlateSpec;
   headlineCard?: HeadlineCardSpec;
   splitCompare?: SplitCompareSpec;
+  deskIntro?: DeskIntroSpec;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -810,7 +830,14 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     : 0;
 
   const mode = normalizeShotMode(obj.mode ?? obj.scene ?? obj.type);
-  const focus = normalizeShotFocus(obj.focus ?? obj.model ?? obj.speaker, obj.cam ?? obj.camera, mode);
+  const rawActiveOffice = obj.activeOffice ?? obj.active_office ?? obj.speakerFocus;
+  const activeOffice =
+    rawActiveOffice !== undefined
+      ? normalizeShotFocus(rawActiveOffice, undefined, mode)
+      : undefined;
+  const focus =
+    normalizeShotFocus(obj.focus ?? obj.model ?? obj.speaker, obj.cam ?? obj.camera, mode) ??
+    (mode === 'offices' ? activeOffice : undefined);
 
   const rawChart = obj.chartType ?? obj.chart;
   const chartType: DocumentaryChartType | undefined =
@@ -1539,10 +1566,92 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     }
   }
 
+  let deskIntro: DeskIntroSpec | undefined;
+  if (obj.deskIntro === true) {
+    deskIntro = { enabled: true };
+  } else if (obj.deskIntro && typeof obj.deskIntro === 'object') {
+    const di = obj.deskIntro as Record<string, unknown>;
+    if (di.enabled !== false) {
+      const highlights = Array.isArray(di.highlights)
+        ? di.highlights
+            .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+            .map((h) => h.trim())
+            .slice(0, 4)
+        : undefined;
+      const tabs: DeskIntroTabSpec[] | undefined = Array.isArray(di.tabs)
+        ? di.tabs
+            .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+            .slice(0, 3)
+            .map((t) => ({
+              id: strOpt(t.id) ?? 'chatgpt',
+              label: strOpt(t.label) ?? 'AI',
+              color: strOpt(t.color) ?? '#3b82f6',
+              prompt: strOpt(t.prompt) ?? '',
+              response: strOpt(t.response) ?? '',
+            }))
+            .filter((t) => t.label && t.prompt)
+        : undefined;
+      deskIntro = {
+        enabled: true,
+        ...(strOpt(di.slamTitle) ? { slamTitle: strOpt(di.slamTitle) } : {}),
+        ...(strOpt(di.slamSubtitle) ? { slamSubtitle: strOpt(di.slamSubtitle) } : {}),
+        ...(highlights && highlights.length > 0 ? { highlights } : {}),
+        ...(strOpt(di.url) ? { url: strOpt(di.url) } : {}),
+        ...(tabs && tabs.length >= 3 ? { tabs } : {}),
+      };
+    }
+  }
+
+  let scores: Record<string, number> | undefined;
+  const rawScoresCandidate =
+    obj.scores && typeof obj.scores === 'object' && !Array.isArray(obj.scores)
+      ? (obj.scores as Record<string, unknown>)
+      : null;
+  if (rawScoresCandidate) {
+    const parsedScores: Record<string, number> = {};
+    for (const [rawKey, rawVal] of Object.entries(rawScoresCandidate)) {
+      const k = rawKey.trim().toLowerCase().replace(/[\s_-]+/g, '');
+      const canonical =
+        k === 'chatgpt' || k === 'gpt' || k === 'openai'
+          ? 'chatgpt'
+          : k === 'claude' || k === 'anthropic'
+            ? 'claude'
+            : k === 'grok' || k === 'xai'
+              ? 'grok'
+              : k === 'real' || k === 'realhistory' || k === 'history' || k === 'benchmark'
+                ? 'real'
+                : rawKey.trim().toLowerCase();
+      if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+        parsedScores[canonical] = Number(rawVal.toFixed(1));
+      } else if (rawVal && typeof rawVal === 'object') {
+        const sub = rawVal as Record<string, unknown>;
+        const avgVal =
+          typeof sub.score === 'number' && Number.isFinite(sub.score)
+            ? sub.score
+            : typeof sub.avg === 'number' && Number.isFinite(sub.avg)
+              ? sub.avg
+              : typeof sub.econ === 'number' &&
+                  typeof sub.food === 'number' &&
+                  typeof sub.ind === 'number' &&
+                  typeof sub.stab === 'number' &&
+                  typeof sub.lit === 'number'
+                ? (sub.econ + sub.food + sub.ind + sub.stab + sub.lit) / 5
+                : undefined;
+        if (avgVal !== undefined) {
+          parsedScores[canonical] = Number(avgVal.toFixed(1));
+        }
+      }
+    }
+    if (Object.keys(parsedScores).length > 0) {
+      scores = parsedScores;
+    }
+  }
+
   return {
     eraIndex,
     mode,
     ...(focus ? { focus } : {}),
+    ...(activeOffice ? { activeOffice } : {}),
     ...(typeof obj.cam === 'string' ? { cam: obj.cam } : {}),
     ...(territoryId ? { territoryId } : {}),
     ...(hotspotId ? { hotspotId } : {}),
@@ -1551,6 +1660,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(forkCue ? { forkCue } : {}),
     ...(familyId ? { familyId } : {}),
     ...(cutscene ? { cutscene } : {}),
+    ...(scores ? { scores } : {}),
     ...(dataSlide ? { dataSlide } : {}),
     ...(callout ? { callout } : {}),
     ...(mapEvent ? { mapEvent } : {}),
@@ -1569,6 +1679,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(cutawayPlate ? { cutawayPlate } : {}),
     ...(headlineCard ? { headlineCard } : {}),
     ...(splitCompare ? { splitCompare } : {}),
+    ...(deskIntro ? { deskIntro } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))
@@ -1590,6 +1701,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
 export interface EpisodeData {
   episodeTitle: string;
   regionId?: string;
+  turnZeroBaseline?: EraEntry & { label?: string };
   coldOpen: ColdOpenCardItem[];
   eras: string[];
   models: ModelLane[];

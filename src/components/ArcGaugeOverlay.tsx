@@ -72,21 +72,23 @@ export function ArcGaugeOverlay({ gauge, shotProgress }: ArcGaugeOverlayProps) {
 
   const dangerPtOuter = dangerAngle !== null ? polar(dangerAngle, r + 10) : null;
   const dangerPtInner = dangerAngle !== null ? polar(dangerAngle, r - 11) : null;
-  const posClass =
-    gauge.position === 'center'
-      ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2'
-      : gauge.position === 'top-left'
-        ? 'left-5 top-14'
-        : 'right-5 top-14';
+  const isCenter = gauge.position === 'center';
+  const posClass = isCenter
+    ? 'left-1/2 top-1/2'
+    : gauge.position === 'top-left'
+      ? 'left-[20px] top-[20px]'
+      : 'right-[20px] top-[20px]';
 
   return (
     <aside
       role="region"
       aria-label={`${gauge.label}: ${gauge.value}`}
-      className={`pointer-events-none fixed ${posClass} z-30 w-[240px] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 px-4 pt-3 pb-3.5 shadow-[0_18px_45px_rgba(0,0,0,0.6)]`}
+      className={`pointer-events-none absolute ${posClass} z-30 box-border w-[min(240px,calc(100%-40px))] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 px-4 pt-3 pb-3.5 shadow-[0_18px_45px_rgba(0,0,0,0.6)]`}
       style={{
         opacity: cardT,
-        transform: `translate3d(0, ${lerp(8, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,
+        transform: isCenter
+          ? `translate3d(-50%, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`
+          : `translate3d(0, ${lerp(8, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,
       }}
     >
       <div className="flex items-center justify-between gap-2 mb-1">

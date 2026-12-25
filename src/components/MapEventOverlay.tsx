@@ -13,6 +13,9 @@ const VB_W = 160;
 const VB_H = 90;
 const sx = (x: number) => (Math.max(0, Math.min(100, x)) / 100) * VB_W;
 const sy = (y: number) => (Math.max(0, Math.min(100, y)) / 100) * VB_H;
+const clampLabelX = (x: number, halfW: number) =>
+  Math.max(halfW + 3, Math.min(VB_W - halfW - 3, x));
+const clampLabelY = (y: number) => Math.max(4.5, Math.min(VB_H - 4.5, y));
 
 function buildQuadArc(ev: MapEventArrowArc) {
   const x1 = sx(ev.x1);
@@ -92,7 +95,7 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
       <svg
         viewBox={`0 0 ${VB_W} ${VB_H}`}
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="xMidYMid meet"
         className="w-full h-full block"
       >
         {/* 1. Render region_highlight zones first (underneath rings, arrows, and pins) */}
@@ -144,12 +147,16 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                   strokeDashoffset={dashOffset}
                 />
               )}
-              {ev.label && (
-                <g transform={`translate(${cx.toFixed(2)}, ${cy.toFixed(2)})`}>
+              {ev.label && (() => {
+                const halfW = Math.max(7, ev.label.length * 1.15);
+                const lx = clampLabelX(cx, halfW);
+                const ly = clampLabelY(cy);
+                return (
+                <g transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}>
                   <rect
-                    x={-Math.max(7, ev.label.length * 1.15)}
+                    x={-halfW}
                     y={-2.3}
-                    width={Math.max(14, ev.label.length * 2.3)}
+                    width={halfW * 2}
                     height={4.6}
                     rx={1.1}
                     fill="#090f1d"
@@ -170,7 +177,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                     {ev.label.toUpperCase()}
                   </text>
                 </g>
-              )}
+                );
+              })()}
             </g>
           );
         })}
@@ -243,15 +251,19 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                 strokeWidth={0.45}
               />
               {/* Optional midpoint label */}
-              {ev.label && labelAlpha > 0.02 && (
+              {ev.label && labelAlpha > 0.02 && (() => {
+                const halfW = Math.max(6.5, ev.label.length * 1.1);
+                const lx = clampLabelX(mid.x, halfW);
+                const ly = clampLabelY(mid.y - 3.6);
+                return (
                 <g
-                  transform={`translate(${mid.x.toFixed(2)}, ${(mid.y - 3.6).toFixed(2)})`}
+                  transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}
                   opacity={labelAlpha}
                 >
                   <rect
-                    x={-Math.max(6.5, ev.label.length * 1.1)}
+                    x={-halfW}
                     y={-2.2}
-                    width={Math.max(13, ev.label.length * 2.2)}
+                    width={halfW * 2}
                     height={4.4}
                     rx={1.0}
                     fill="#090f1d"
@@ -272,7 +284,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                     {ev.label.toUpperCase()}
                   </text>
                 </g>
-              )}
+                );
+              })()}
             </g>
           );
         })}
@@ -319,15 +332,19 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                 strokeWidth={0.42}
               />
 
-              {ev.label && labelAlpha > 0.02 && (
+              {ev.label && labelAlpha > 0.02 && (() => {
+                const halfW = Math.max(6.8, ev.label.length * 1.15);
+                const lx = clampLabelX(cx, halfW);
+                const ly = clampLabelY(cy - 4.4);
+                return (
                 <g
-                  transform={`translate(${cx.toFixed(2)}, ${(cy - 4.4).toFixed(2)})`}
+                  transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}
                   opacity={labelAlpha}
                 >
                   <rect
-                    x={-Math.max(6.8, ev.label.length * 1.15)}
+                    x={-halfW}
                     y={-2.3}
-                    width={Math.max(13.6, ev.label.length * 2.3)}
+                    width={halfW * 2}
                     height={4.6}
                     rx={1.1}
                     fill="#090f1d"
@@ -347,7 +364,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                     {ev.label.toUpperCase()}
                   </text>
                 </g>
-              )}
+                );
+              })()}
             </g>
           );
         })}
@@ -381,12 +399,18 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
               />
               <circle cx={0} cy={-5.0} r={1.05} fill="#f8fafc" />
 
-              {ev.label && (
-                <g transform="translate(0, -10.4)">
+              {ev.label && (() => {
+                const halfW = Math.max(6.2, ev.label.length * 1.15);
+                const maxLocalX = VB_W - cx - halfW - 3;
+                const minLocalX = 3 + halfW - cx;
+                const lx = Math.max(minLocalX, Math.min(maxLocalX, 0));
+                const ly = cy - 10.4 < 4.5 ? 5.2 : -10.4;
+                return (
+                <g transform={`translate(${lx.toFixed(2)}, ${ly.toFixed(2)})`}>
                   <rect
-                    x={-Math.max(6.2, ev.label.length * 1.15)}
+                    x={-halfW}
                     y={-2.25}
-                    width={Math.max(12.4, ev.label.length * 2.3)}
+                    width={halfW * 2}
                     height={4.5}
                     rx={1.0}
                     fill="#090f1d"
@@ -406,7 +430,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
                     {ev.label.toUpperCase()}
                   </text>
                 </g>
-              )}
+                );
+              })()}
             </g>
           );
         })}

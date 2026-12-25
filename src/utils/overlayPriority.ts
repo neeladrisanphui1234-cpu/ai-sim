@@ -5,6 +5,7 @@ import {
   CompactScoreboardSpec,
   CutawayPlateSpec,
   DataSlideSpec,
+  DeskIntroSpec,
   DocumentaryChartType,
   FlipCalendarSpec,
   FloatingCalloutSpec,
@@ -25,6 +26,7 @@ import {
 
 /**
  * Explicit primary focal-card priority order (strictly at most ONE active at once):
+ *   0. deskIntro    (DeskIntroOverlay — full-screen cold-open takeover)
  *   1. yearDial     (YearDialWipe — full-screen takeover)
  *   2. dataSlide    (DataSlideOverlay — full-screen takeover)
  *   3. scoreboard   (CompactScoreboard — full-screen takeover)
@@ -42,6 +44,7 @@ import {
  *  15. arcGauge     (ArcGaugeOverlay — corner SVG gauge)
  */
 export type PrimaryOverlayKind =
+  | 'deskIntro'
   | 'yearDial'
   | 'dataSlide'
   | 'scoreboard'
@@ -70,6 +73,7 @@ export interface OverlayPriorityInput {
   activeForkCue: ForkCueId | null;
   activeCutscene: StoryCutsceneSpec | null;
   activeSpotlightMetric: SpotlightMetric | null;
+  activeDeskIntro?: DeskIntroSpec | null;
   activeYearDial: YearDialWipeSpec | null;
   activeDataSlide: DataSlideSpec | null;
   activeScoreboard: CompactScoreboardSpec | null;
@@ -91,6 +95,7 @@ export interface OverlayVisibilityPlan {
   primaryKind: PrimaryOverlayKind;
   isFullTakeover: boolean;
   isFocalOverlay: boolean;
+  showDeskIntro: boolean;
   showYearDial: boolean;
   showDataSlide: boolean;
   showScoreboard: boolean;
@@ -121,6 +126,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const stageClear = input.overlay === 'none';
   const textGate = !input.scriptPlaying || input.shotTextVisible;
 
+  const hasDeskIntro = stageClear && Boolean(input.activeDeskIntro?.enabled);
   const hasYearDial = stageClear && Boolean(input.activeYearDial);
   const hasDataSlide = stageClear && Boolean(input.activeDataSlide);
   const hasScoreboard = stageClear && Boolean(input.activeScoreboard);
@@ -142,7 +148,8 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const hasArcGauge = stageClear && Boolean(input.activeArcGauge);
 
   let primaryKind: PrimaryOverlayKind = 'none';
-  if (hasYearDial) primaryKind = 'yearDial';
+  if (hasDeskIntro) primaryKind = 'deskIntro';
+  else if (hasYearDial) primaryKind = 'yearDial';
   else if (hasDataSlide) primaryKind = 'dataSlide';
   else if (hasScoreboard) primaryKind = 'scoreboard';
   else if (hasSplitCompare) primaryKind = 'splitCompare';
@@ -159,11 +166,13 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   else if (hasArcGauge) primaryKind = 'arcGauge';
 
   const isFullTakeover =
+    primaryKind === 'deskIntro' ||
     primaryKind === 'yearDial' ||
     primaryKind === 'dataSlide' ||
     primaryKind === 'scoreboard' ||
     (primaryKind === 'paperCard' && input.activePaperCard?.variant === 'report_card');
 
+  const showDeskIntro = primaryKind === 'deskIntro';
   const showYearDial = primaryKind === 'yearDial';
   const showDataSlide = primaryKind === 'dataSlide';
   const showScoreboard = primaryKind === 'scoreboard';
@@ -213,9 +222,9 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   // and keep Odometer out of bottom-left when NarratorSubtitle is shown.
   const flipPos = input.activeFlipCalendar?.position ?? 'top-left';
   let odometerPosition: OdometerBadgeSpec['position'] =
-    input.activeOdometer?.position ?? 'top-left';
+    input.activeOdometer?.position ?? 'top-right';
   if (showOdometer && showSubtitle && odometerPosition === 'bottom-left') {
-    odometerPosition = 'top-left';
+    odometerPosition = 'top-right';
   }
   if (showFlipCalendar && showOdometer && odometerPosition === flipPos) {
     odometerPosition = flipPos === 'top-left' ? 'top-right' : 'top-left';
@@ -223,6 +232,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
 
   const showSlamStamp =
     stageClear &&
+    !showDeskIntro &&
     !showYearDial &&
     !showDataSlide &&
     !showCutawayPlate &&
@@ -256,6 +266,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     primaryKind,
     isFullTakeover,
     isFocalOverlay,
+    showDeskIntro,
     showYearDial,
     showDataSlide,
     showScoreboard,

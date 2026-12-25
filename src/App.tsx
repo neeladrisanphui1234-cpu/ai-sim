@@ -12,6 +12,7 @@ import {
   CompactScoreboardSpec,
   CutawayPlateSpec,
   DataSlideSpec,
+  DeskIntroSpec,
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
@@ -171,6 +172,7 @@ function AppInner() {
   const [hudMode, setHudMode] = useState<HudMode>('full');
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('dark');
   const [showBottomDashboard, setShowBottomDashboard] = useState(false);
+  const [activeDeskIntro, setActiveDeskIntro] = useState<DeskIntroSpec | null>(null);
   const [activeYearDial, setActiveYearDial] = useState<YearDialWipeSpec | null>(null);
   const [activePaperCard, setActivePaperCard] = useState<PaperCardSpec | null>(null);
   const [activeChatBubble, setActiveChatBubble] = useState<ChatBubbleSpec | null>(null);
@@ -184,6 +186,7 @@ function AppInner() {
   const [activeCutawayPlate, setActiveCutawayPlate] = useState<CutawayPlateSpec | null>(null);
   const [activeHeadlineCard, setActiveHeadlineCard] = useState<HeadlineCardSpec | null>(null);
   const [activeSplitCompare, setActiveSplitCompare] = useState<SplitCompareSpec | null>(null);
+  const [activeShotScores, setActiveShotScores] = useState<Record<string, number> | null>(null);
   const [coldOpenShotMeta, setColdOpenShotMeta] = useState<{
     headline?: string;
     sub?: string;
@@ -234,6 +237,10 @@ function AppInner() {
   const chatReplySfxShotIdxRef = useRef(-1);
   const chanceLandSfxShotIdxRef = useRef(-1);
   const slamStampSfxShotIdxRef = useRef(-1);
+  const deskIntroSfxStepRef = useRef<{ shotIdx: number; stepMask: number }>({
+    shotIdx: -1,
+    stepMask: 0,
+  });
   const sfxEnabledRef = useRef(sfxEnabled);
   sfxEnabledRef.current = sfxEnabled;
   const isMutedRef = useRef(isMuted);
@@ -429,29 +436,44 @@ function AppInner() {
     const stage = stageRef.current;
     if (!stage) return;
     try {
-      stage.loadEpisode(episode.models, 0, episode.sharedWorld, episode.worldConfig);
+      const targetRegion = resolveRegionConfig(episode.regionId ?? activeRegionId);
+      stage.loadEpisode(
+        episode.models,
+        0,
+        episode.sharedWorld,
+        episode.worldConfig,
+        targetRegion,
+        episode.eras,
+      );
       stage.setWorldStyleMode(worldStyleModeRef.current);
       setActiveHotspots(stage.getActiveHotspots());
       setActiveConflicts(stage.getActiveConflicts());
     } catch (err) {
       console.warn('[App] Episode reload warning:', err);
     }
-  }, [episode]);
+  }, [episode, activeRegionId]);
 
   // Sync era stats into the 3D scene & trigger documentary audio cues
   useEffect(() => {
     stageRef.current?.setRegion(region);
-    const baseline = region.startingBaseline;
+    const baseline = episode.turnZeroBaseline ?? region.startingBaseline;
     const syncModels = isTurnZero
-      ? episode.models.map((m) => ({
-          ...m,
-          eras: m.eras.map((e, idx) => (idx === 0 ? baseline : e)),
-        }))
+      ? episode.models.map((m, mIdx) => {
+          const baseEntry =
+            episode.turnZeroBaseline && m.eras[0] ? m.eras[0] : baseline;
+          return {
+            ...m,
+            eras: m.eras.map((e, idx) => (idx === 0 ? (baseEntry ?? baseline) : e)),
+          };
+        })
       : episode.models;
     stageRef.current?.updateEpisodeEra(
       syncModels,
       isTurnZero ? 0 : eraIndex,
-      isTurnZero ? `${baseline.label} · Turn 0` : currentEraLabel,
+      isTurnZero
+        ? `${baseline.label ?? region.startingBaseline.label} · Turn 0`
+        : currentEraLabel,
+      episode.eras,
     );
     setActiveHotspots(stageRef.current?.getActiveHotspots() ?? []);
     setActiveConflicts(stageRef.current?.getActiveConflicts() ?? []);
@@ -857,6 +879,7 @@ function AppInner() {
         setActiveCutscene(shot.cutscene ?? null);
         setActiveDataSlide(shot.dataSlide ?? null);
         setActiveCallout(shot.callout ?? shot.floatingCallout ?? null);
+        setActiveDeskIntro(shot.deskIntro ?? null);
         setActiveYearDial(shot.yearDial ?? null);
         setActivePaperCard(shot.paperCard ?? null);
         setActiveChatBubble(shot.chatBubble ?? null);
@@ -870,6 +893,23 @@ function AppInner() {
         setActiveCutawayPlate(shot.cutawayPlate ?? null);
         setActiveHeadlineCard(shot.headlineCard ?? null);
         setActiveSplitCompare(shot.splitCompare ?? null);
+        let nextShotScores: Record<string, number> | null = shot.scores ?? null;
+        if (!nextShotScores && shot.scoreboard?.rows && shot.scoreboard.rows.length > 0) {
+          const derived: Record<string, number> = {};
+          for (const row of shot.scoreboard.rows) {
+            const lk = row.label.trim().toLowerCase();
+            const matched = episode.models.find(
+              (m) =>
+                lk.includes(m.id.toLowerCase()) ||
+                lk.includes(m.name.toLowerCase()) ||
+                (m.id === 'real' && lk.includes('real')),
+            );
+            if (matched) derived[matched.id] = row.score;
+          }
+          if (Object.keys(derived).length > 0) nextShotScores = derived;
+        }
+        setActiveShotScores(nextShotScores);
+        stageRef.current?.setLineupScoreOverrides(nextShotScores);
         if (sfxReady) {
           if (shot.yearDial) {
             playUiSfx('dial_wipe');
@@ -945,11 +985,18 @@ function AppInner() {
         }
 
         const speakerFocusCandidate =
-          shot.mode === 'offices' && shot.speaker ? shot.speaker.toLowerCase() : null;
+          shot.mode === 'offices'
+            ? (
+                shot.activeOffice ??
+                (shot.focus && shot.focus !== 'all' && shot.focus !== 'split'
+                  ? shot.focus
+                  : undefined) ??
+                shot.speaker
+              )?.toLowerCase()
+            : null;
         if (
           speakerFocusCandidate &&
-          episode.models.some((m) => m.id === speakerFocusCandidate) &&
-          (!shot.focus || shot.focus === 'all')
+          episode.models.some((m) => m.id === speakerFocusCandidate)
         ) {
           setFocus(speakerFocusCandidate);
         } else if (isValidModelFocus(shot.focus)) {
@@ -1097,7 +1144,9 @@ function AppInner() {
       setActiveSpotlightMetric(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveDeskIntro(null);
       setActiveYearDial(null);
+      deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
       setActivePaperCard(null);
       setActiveChatBubble(null);
       setActiveArcGauge(null);
@@ -1160,6 +1209,7 @@ function AppInner() {
     chatReplySfxShotIdxRef.current = -1;
     chanceLandSfxShotIdxRef.current = -1;
     slamStampSfxShotIdxRef.current = -1;
+    deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
     if (useAudioClock && audioEl) {
       ensureMasterAudioMixerConnected();
       void resumeUiAudioContext();
@@ -1209,6 +1259,7 @@ function AppInner() {
         chatReplySfxShotIdxRef.current = -1;
         chanceLandSfxShotIdxRef.current = -1;
         slamStampSfxShotIdxRef.current = -1;
+        deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
         clearCornerDiceChoreography();
         setColdOpenShotMeta(null);
         stageRef.current?.clearColdOpenCamera();
@@ -1222,6 +1273,7 @@ function AppInner() {
         setActiveForkCue(null);
         setActiveDataSlide(null);
         setActiveCallout(null);
+        setActiveDeskIntro(null);
         setActiveYearDial(null);
         setActivePaperCard(null);
         setActiveChatBubble(null);
@@ -1235,6 +1287,9 @@ function AppInner() {
         setActiveCutawayPlate(null);
         setActiveHeadlineCard(null);
         setActiveSplitCompare(null);
+        setActiveShotScores(null);
+        stageRef.current?.setLineupScoreOverrides(null);
+        stageRef.current?.setMapEventFocus(false);
         setShotTextVisible(true);
         setScriptPlaying(false);
         setScriptCaption(null);
@@ -1337,6 +1392,53 @@ function AppInner() {
         if (plan?.showOdometer && activeWin.shot.odometer && prog >= 0.06 && prog <= 0.78) {
           playUiSfx('odometer_tick');
         }
+        if (plan?.showDeskIntro && activeWin.shot.deskIntro?.enabled) {
+          if (deskIntroSfxStepRef.current.shotIdx !== activeIdx) {
+            deskIntroSfxStepRef.current = { shotIdx: activeIdx, stepMask: 0 };
+          }
+          const ds = deskIntroSfxStepRef.current;
+          if (prog >= 0.02 && (ds.stepMask & 1) === 0) {
+            ds.stepMask |= 1;
+            playUiSfx('paper_rustle');
+          }
+          if (prog >= 0.08 && (ds.stepMask & 2) === 0) {
+            ds.stepMask |= 2;
+            playUiSfx('paper_rustle');
+          }
+          if (prog >= 0.14 && (ds.stepMask & 4) === 0) {
+            ds.stepMask |= 4;
+            playUiSfx('paper_rustle');
+          }
+          if (prog >= 0.255 && (ds.stepMask & 8) === 0) {
+            ds.stepMask |= 8;
+            playUiSfx('mouse_click');
+          }
+          if (prog >= 0.425 && (ds.stepMask & 16) === 0) {
+            ds.stepMask |= 16;
+            playUiSfx('mouse_click');
+          }
+          if (prog >= 0.595 && (ds.stepMask & 32) === 0) {
+            ds.stepMask |= 32;
+            playUiSfx('mouse_click');
+          }
+          if (prog >= 0.81 && (ds.stepMask & 64) === 0) {
+            ds.stepMask |= 64;
+            playUiSfx('stamp');
+          }
+          if (
+            (prog >= 0.265 && prog <= 0.31) ||
+            (prog >= 0.435 && prog <= 0.48) ||
+            (prog >= 0.605 && prog <= 0.65)
+          ) {
+            playUiSfx('key_click');
+          } else if (
+            (prog >= 0.32 && prog <= 0.38) ||
+            (prog >= 0.49 && prog <= 0.55) ||
+            (prog >= 0.66 && prog <= 0.71)
+          ) {
+            playUiSfx('typing_tick');
+          }
+        }
       }
 
       const nextEraLock = prog >= 0.9;
@@ -1394,6 +1496,7 @@ function AppInner() {
     chatReplySfxShotIdxRef.current = -1;
     chanceLandSfxShotIdxRef.current = -1;
     slamStampSfxShotIdxRef.current = -1;
+    deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
     lastAudioTickTimeRef.current = -1;
     audioPlayFailedRef.current = false;
     if (masterAudioRef.current) {
@@ -1668,6 +1771,8 @@ function AppInner() {
       chatReplySfxShotIdxRef.current = -1;
       chanceLandSfxShotIdxRef.current = -1;
       slamStampSfxShotIdxRef.current = -1;
+      deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
+      setActiveDeskIntro(null);
       setMovieMode(false);
       setMoviePaused(false);
       setScriptPlaying(false);
@@ -1703,6 +1808,7 @@ function AppInner() {
       chatReplySfxShotIdxRef.current = -1;
       chanceLandSfxShotIdxRef.current = -1;
       slamStampSfxShotIdxRef.current = -1;
+      deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
@@ -1721,6 +1827,7 @@ function AppInner() {
       setActiveCutscene(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveDeskIntro(null);
       setActiveYearDial(null);
       setActivePaperCard(null);
       setActiveChatBubble(null);
@@ -1734,9 +1841,17 @@ function AppInner() {
       setActiveCutawayPlate(null);
       setActiveHeadlineCard(null);
       setActiveSplitCompare(null);
-      const maxEra = Math.max(0, episode.eras.length - 1);
+      setActiveShotScores(null);
+      stageRef.current?.setLineupScoreOverrides(null);
+      stageRef.current?.setMapEventFocus(false);
+      const maxEra = Math.max(
+        0,
+        episode.eras.length - 1,
+        ...shots.map((s) => (typeof s.eraIndex === 'number' && Number.isFinite(s.eraIndex) ? s.eraIndex : 0)),
+      );
       setStoryShots(shots.map((s) => normalizeStoryShot(s, maxEra)));
       setScriptIndex(0);
+      setEraIndex(0);
       setIsEraLock(false);
       syncShotProgressDom(0);
       stageRef.current?.setEraProgress(0);
@@ -1809,6 +1924,7 @@ function AppInner() {
       setActiveSpotlightMetric(null);
       setActiveDataSlide(null);
       setActiveCallout(null);
+      setActiveDeskIntro(null);
       setActiveYearDial(null);
       setActivePaperCard(null);
       setActiveChatBubble(null);
@@ -1968,6 +2084,7 @@ function AppInner() {
       chatReplySfxShotIdxRef.current = -1;
       chanceLandSfxShotIdxRef.current = -1;
       slamStampSfxShotIdxRef.current = -1;
+      deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
@@ -2365,6 +2482,7 @@ function AppInner() {
     activeForkCue,
     activeCutscene,
     activeSpotlightMetric,
+    activeDeskIntro,
     activeYearDial,
     activeDataSlide,
     activeScoreboard,
@@ -2383,6 +2501,37 @@ function AppInner() {
   });
   overlayPlanRef.current = overlayPlan;
   const hideSecondaryLowerFrame = overlayPlan.hideSecondaryLowerFrame;
+
+  // Keep WebGL renderer sized cleanly to 100% of <main> whenever dashboard/top chrome toggles
+  useEffect(() => {
+    stageRef.current?.resize();
+    const raf = window.requestAnimationFrame(() => {
+      stageRef.current?.resize();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [
+    cleanRecordMode,
+    scriptPlaying,
+    showBottomDashboard,
+    hideSecondaryLowerFrame,
+    hudMode,
+    voiceoverFileName,
+    stageMode,
+  ]);
+
+  // Hide 3D lineup bar labels when CompactScoreboard or full takeover is active
+  useEffect(() => {
+    stageRef.current?.setHideLineupLabels(overlayPlan.showScoreboard || overlayPlan.isFullTakeover);
+  }, [overlayPlan.showScoreboard, overlayPlan.isFullTakeover]);
+
+  // Single centered hero map focus on map shots with mapEvent, and hide colliding horizon arch
+  useEffect(() => {
+    const wantHeroMap = stageMode === 'map' && overlayPlan.showMapEvent;
+    stageRef.current?.setMapEventFocus(wantHeroMap, focus);
+    stageRef.current?.setHideHorizonArch(
+      wantHeroMap || overlayPlan.isFocalOverlay || overlayPlan.showScoreboard,
+    );
+  }, [stageMode, overlayPlan.showMapEvent, overlayPlan.isFocalOverlay, overlayPlan.showScoreboard, focus]);
 
   return (
     <div
@@ -2605,6 +2754,7 @@ function AppInner() {
               chatReplySfxShotIdxRef.current = activeIdx;
               chanceLandSfxShotIdxRef.current = activeIdx;
               slamStampSfxShotIdxRef.current = activeIdx;
+              deskIntroSfxStepRef.current = { shotIdx: activeIdx, stepMask: 0b1111111 };
               lastAudioTickTimeRef.current = t;
               setScriptIndex(activeIdx);
               applyStoryShotRef.current(shot, activeIdx, false);
@@ -2629,14 +2779,16 @@ function AppInner() {
       </div>
 
       {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
-      <main className={`relative flex-1 min-h-0 w-full ${recordingTarget ? 'cursor-none' : ''}`}>
-        <div ref={canvasHostRef} className="absolute inset-0" />
+      <main className={`relative flex-1 min-h-0 h-full w-full overflow-hidden ${recordingTarget ? 'cursor-none' : ''}`}>
+        <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
 
         {/* Horizon Era Half-Clock Dial Arc behind slabs */}
         {stageMode === 'map' &&
           overlay === 'none' &&
           hudMode === 'full' &&
-          !overlayPlan.isFocalOverlay && (
+          !overlayPlan.isFocalOverlay &&
+          !overlayPlan.showMapEvent &&
+          !overlayPlan.showFlipCalendar && (
             <HorizonEraClock
               eraLabel={currentEraLabel}
               isEraLock={isEraLock}
@@ -2678,6 +2830,7 @@ function AppInner() {
           overlayPlan.showChatBubble ||
           overlayPlan.showChanceRoll ||
           overlayPlan.showSlamStamp ||
+          overlayPlan.showDeskIntro ||
           overlayPlan.showYearDial) && (
           <ShotClockOverlayLayer
             subscribeClock={subscribeShotClock}
@@ -2696,6 +2849,7 @@ function AppInner() {
             activeChatBubble={activeChatBubble}
             activeChanceRoll={activeChanceRoll}
             activeSlamStamp={activeSlamStamp}
+            activeDeskIntro={activeDeskIntro}
             activeYearDial={activeYearDial}
             activeMapEvent={activeMapEvent}
             activeCallout={activeCallout}
@@ -2704,6 +2858,7 @@ function AppInner() {
             activeCutawayPlate={activeCutawayPlate}
             activeHeadlineCard={activeHeadlineCard}
             activeSplitCompare={activeSplitCompare}
+            activeShotScores={activeShotScores}
             onCloseDataSlide={() => setActiveDataSlide(null)}
             onClosePaperCard={() => setActivePaperCard(null)}
           />
@@ -3005,13 +3160,9 @@ function AppInner() {
           </div>
         )}
 
-        {/* Offices / Debate Mode 3 or 4-Panel Leader Rooms + Movie-Style Subtitles + Speaker Focus */}
+        {/* Offices / Debate Mode 3 or 4-Panel Leader Rooms (dynamically expands activeOffice) */}
         {stageMode === 'offices' && (
-          <div
-            className={`pointer-events-none absolute inset-0 z-10 grid ${
-              episode.models.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'
-            }`}
-          >
+          <div className="pointer-events-none absolute inset-0 z-10 flex w-full h-full">
             {episode.models.map((m) => {
               const era = m.eras[eraIndex] ?? m.eras[0];
               if (!era) return null;
@@ -3025,6 +3176,7 @@ function AppInner() {
                 focus === 'real';
               const isSpeaker = !hasSpeakerFocus || focus === m.id;
               const isReal = m.id === 'real';
+              const flexGrow = hasSpeakerFocus ? (isSpeaker ? 4.2 : 1.0) : 1.0;
 
               return (
                 <div
@@ -3033,20 +3185,20 @@ function AppInner() {
                     if (cleanRecordMode) return;
                     setFocus((prev) => (prev === m.id ? 'all' : m.id));
                   }}
-                  className={`relative h-full border-x-2 flex flex-col justify-between p-3.5 transition-all duration-300 ${
+                  className={`relative h-full min-w-0 border-x-2 flex flex-col justify-between p-3.5 transition-[flex-grow,opacity,background-color] duration-500 ease-out overflow-hidden ${
                     cleanRecordMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'
                   } ${
                     hasSpeakerFocus && isSpeaker
                       ? 'opacity-100 ring-1 ring-inset ring-amber-400/50 bg-transparent'
                       : isSpeaker
                         ? 'opacity-100'
-                        : 'opacity-30 bg-[#04070f]/35'
+                        : 'opacity-30 bg-[#04070f]/45'
                   }`}
-                  style={{ borderColor: m.color }}
+                  style={{ flexGrow, flexBasis: 0, borderColor: m.color }}
                 >
                   {/* Top Office Nameplate */}
                   <div
-                    className={`self-start rounded-md border px-2.5 py-1 transition-all ${
+                    className={`self-start max-w-full rounded-md border px-2.5 py-1 transition-all ${
                       isReal ? 'bg-[#1a1816]/92' : 'bg-[#0a0e18]/92'
                     } ${
                       hasSpeakerFocus && isSpeaker
@@ -3054,7 +3206,7 @@ function AppInner() {
                         : 'border-slate-700/80'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="w-2 h-2 rounded-sm shrink-0"
                         style={{ backgroundColor: m.color }}
@@ -3062,16 +3214,18 @@ function AppInner() {
                       <span className="font-[var(--font-display)] text-xs font-bold text-white truncate">
                         {isReal ? 'Real History (Est.)' : m.name}
                       </span>
-                      {m.doctrine && !isReal && (
-                        <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-300/85 hidden md:inline">
+                      {m.doctrine && !isReal && (!hasSpeakerFocus || isSpeaker) && (
+                        <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-300/85 hidden md:inline truncate">
                           · {m.doctrine}
                         </span>
                       )}
-                      <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
-                        · {isReal ? 'Benchmark' : m.archetype}
-                      </span>
+                      {(!hasSpeakerFocus || isSpeaker) && (
+                        <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
+                          · {isReal ? 'Benchmark' : m.archetype}
+                        </span>
+                      )}
                       {hasSpeakerFocus && isSpeaker && (
-                        <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300 ml-0.5">
+                        <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300 ml-0.5 shrink-0">
                           {isReal ? 'ARCHIVE' : 'SPEAKING'}
                         </span>
                       )}
@@ -3079,7 +3233,7 @@ function AppInner() {
                   </div>
 
                   {/* Office Quote Boxes: shown only when overlayPlan allows (auto-suppresses narrator subtitle) */}
-                  {overlayPlan.showOfficeQuoteBoxes && (
+                  {overlayPlan.showOfficeQuoteBoxes && (!hasSpeakerFocus || isSpeaker) && (
                     <div
                       className={`rounded-lg backdrop-blur-[2px] border px-3 py-2 shadow-xl transition-all mb-8 ${
                         isReal ? 'bg-[#161411]/86' : 'bg-[#080b14]/86'

@@ -6,6 +6,7 @@ import {
   CompactScoreboardSpec,
   CutawayPlateSpec,
   DataSlideSpec,
+  DeskIntroSpec,
   FlipCalendarSpec,
   FloatingCalloutSpec,
   HeadlineCardSpec,
@@ -33,6 +34,7 @@ import { CompactScoreboard } from './CompactScoreboard';
 import { CutawayPlateOverlay } from './CutawayPlateOverlay';
 import { HeadlineCardOverlay } from './HeadlineCardOverlay';
 import { SplitCompareOverlay } from './SplitCompareOverlay';
+import { DeskIntroOverlay } from './DeskIntroOverlay';
 
 export interface ShotClockSnapshot {
   progress: number;
@@ -58,6 +60,7 @@ interface ShotClockOverlayLayerProps {
   activeChatBubble: ChatBubbleSpec | null;
   activeChanceRoll: ChanceRollSpec | null;
   activeSlamStamp: SlamStampSpec | null;
+  activeDeskIntro: DeskIntroSpec | null;
   activeYearDial: YearDialWipeSpec | null;
   activeMapEvent: MapEventSpec | null;
   activeCallout: FloatingCalloutSpec | null;
@@ -66,6 +69,7 @@ interface ShotClockOverlayLayerProps {
   activeCutawayPlate: CutawayPlateSpec | null;
   activeHeadlineCard: HeadlineCardSpec | null;
   activeSplitCompare: SplitCompareSpec | null;
+  activeShotScores?: Record<string, number> | null;
   onCloseDataSlide: () => void;
   onClosePaperCard: () => void;
 }
@@ -92,6 +96,7 @@ export function ShotClockOverlayLayer({
   activeChatBubble,
   activeChanceRoll,
   activeSlamStamp,
+  activeDeskIntro,
   activeYearDial,
   activeMapEvent,
   activeCallout,
@@ -100,6 +105,7 @@ export function ShotClockOverlayLayer({
   activeCutawayPlate,
   activeHeadlineCard,
   activeSplitCompare,
+  activeShotScores = null,
   onCloseDataSlide,
   onClosePaperCard,
 }: ShotClockOverlayLayerProps) {
@@ -156,6 +162,7 @@ export function ShotClockOverlayLayer({
           models={models}
           eraIndex={eraIndex}
           isTurnZero={isTurnZero}
+          scoreOverrides={activeShotScores}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />
@@ -252,6 +259,15 @@ export function ShotClockOverlayLayer({
           subtitle={activeYearDial.subtitle}
           color={activeYearDial.color}
           shotProgress={dialProgress}
+          shotElapsedSec={shotElapsedSec}
+        />
+      )}
+
+      {overlayPlan.showDeskIntro && activeDeskIntro?.enabled && (
+        <DeskIntroOverlay
+          key={`desk-intro-${scriptPlaying ? scriptIndex : 'm'}-${activeDeskIntro.slamTitle ?? 'default'}`}
+          spec={activeDeskIntro}
+          shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />
       )}

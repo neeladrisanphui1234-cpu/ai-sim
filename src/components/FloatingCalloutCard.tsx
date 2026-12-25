@@ -19,7 +19,7 @@ export function FloatingCalloutCard({ callout, shotElapsedSec }: FloatingCallout
 
   return (
     <aside
-      className="pointer-events-none fixed right-5 top-[42%] z-30 w-[236px] max-w-[240px] rounded-xl border border-slate-600/80 bg-[#0f172a]/92 backdrop-blur-[2px] px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
+      className="pointer-events-none absolute right-[20px] top-[42%] z-30 box-border w-[min(240px,calc(100%-40px))] rounded-xl border border-slate-600/80 bg-[#0f172a]/92 backdrop-blur-[2px] px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
       style={{
         opacity: cardT,
         transform: `translate3d(0, calc(-50% + ${lerp(8, 0, cardT).toFixed(2)}px), 0) scale(${lerp(0.985, 1, cardT).toFixed(4)})`,

@@ -13,7 +13,8 @@ interface FlipCalendarBadgeProps {
  */
 export function FlipCalendarBadge({ calendar, shotElapsedSec }: FlipCalendarBadgeProps) {
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 1.0);
-  const posClass = calendar.position === 'top-right' ? 'right-5 top-14' : 'left-5 top-14';
+  const posClass =
+    calendar.position === 'top-right' ? 'right-[20px] top-[20px]' : 'left-[20px] top-[20px]';
   const accent = calendar.accentColor || '#dc2626';
 
   const flipT = remap(t, 0.0, 0.48);
@@ -27,7 +28,7 @@ export function FlipCalendarBadge({ calendar, shotElapsedSec }: FlipCalendarBadg
     <aside
       role="status"
       aria-label={`${calendar.month} ${calendar.day ?? ''} ${calendar.year}`}
-      className={`pointer-events-none fixed ${posClass} z-30 w-[108px] rounded-xl overflow-hidden border border-[#d6cbb3] bg-[#f7f1e3] text-[#1c1917] shadow-[0_14px_34px_rgba(0,0,0,0.58)]`}
+      className={`pointer-events-none absolute ${posClass} z-30 box-border w-[108px] max-w-[calc(100%-40px)] rounded-xl overflow-hidden border border-[#d6cbb3] bg-[#f7f1e3] text-[#1c1917] shadow-[0_14px_34px_rgba(0,0,0,0.58)]`}
       style={{
         transformOrigin: '50% 0%',
         transform: `perspective(460px) rotateX(${angleDeg.toFixed(2)}deg)`,

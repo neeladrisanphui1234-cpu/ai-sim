@@ -16,11 +16,11 @@ import {
 import {
   EpisodeData,
   StoryShot,
-  normalizeStoryShot,
   validateEpisodeData,
 } from '../types/episode';
 import { BENGAL_1947_2026 } from '../data/defaultEpisode';
 import { resumeUiAudioContext } from '../audio/uiSfx';
+import { resolveStoryPackFromJson } from '../utils/storyPack';
 
 interface LoadEpisodeModalProps {
   currentEpisode: EpisodeData;
@@ -98,19 +98,13 @@ export function LoadEpisodeModal({
   const parseJsonPayload = (raw: string, sourceName: string) => {
     try {
       const parsed = JSON.parse(raw);
-      const maybeShots = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { shots?: unknown }).shots)
-          ? (parsed as { shots: unknown[] }).shots
-          : null;
+      const pack = resolveStoryPackFromJson(parsed, currentEpisode);
 
-      if (maybeShots && maybeShots.length > 0) {
-        const maxEra = Math.max(0, currentEpisode.eras.length - 1);
-        const normalized = maybeShots.map((s) => normalizeStoryShot(s, maxEra));
-        setStagedShots(normalized);
-        setStagedEpisode(null);
+      if (pack) {
+        setStagedShots(pack.shots);
+        setStagedEpisode(pack.episodeOverride);
         setStagedScriptName(sourceName);
-        setStagedScriptDurSec(computeScriptDurationSec(normalized));
+        setStagedScriptDurSec(computeScriptDurationSec(pack.shots));
         setError(null);
         return true;
       }
@@ -185,14 +179,10 @@ export function LoadEpisodeModal({
       let episodeToLoad = stagedEpisode;
       if (!shotsToLoad && !episodeToLoad && jsonText.trim()) {
         const parsed = JSON.parse(jsonText);
-        const maybeShots = Array.isArray(parsed)
-          ? parsed
-          : parsed && typeof parsed === 'object' && Array.isArray((parsed as { shots?: unknown }).shots)
-            ? (parsed as { shots: unknown[] }).shots
-            : null;
-        if (maybeShots && maybeShots.length > 0) {
-          const maxEra = Math.max(0, currentEpisode.eras.length - 1);
-          shotsToLoad = maybeShots.map((s) => normalizeStoryShot(s, maxEra));
+        const pack = resolveStoryPackFromJson(parsed, currentEpisode);
+        if (pack) {
+          shotsToLoad = pack.shots;
+          episodeToLoad = pack.episodeOverride;
         } else {
           const check = validateEpisodeData(parsed);
           if (!check.ok) {

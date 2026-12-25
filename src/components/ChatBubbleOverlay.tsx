@@ -28,14 +28,14 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
   const replyPopT = easeOutBack(remap(t, replyThreshold, replyThreshold + 0.28));
   const replyAlpha = clamp01(remap(t, replyThreshold, replyThreshold + 0.14));
 
-  const sideClass = chat.side === 'left' ? 'left-5' : 'right-5';
+  const sideClass = chat.side === 'left' ? 'left-[24px]' : 'right-[24px]';
   const accent = chat.accentColor || '#38bdf8';
 
   return (
     <aside
       role="note"
       aria-label={`Dialogue: ${chat.sender} and ${chat.responder}`}
-      className={`pointer-events-none fixed ${sideClass} bottom-16 z-30 w-[300px] sm:w-[330px] max-w-[88vw] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 shadow-[0_22px_55px_rgba(0,0,0,0.65)] overflow-hidden`}
+      className={`pointer-events-none absolute ${sideClass} bottom-[96px] z-30 box-border w-[min(380px,calc(100%-48px))] max-w-[380px] rounded-2xl border border-slate-700/85 bg-[#0f172a]/94 shadow-[0_22px_55px_rgba(0,0,0,0.65)] overflow-hidden`}
       style={{
         opacity: cardT,
         transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.98, 1, cardT).toFixed(4)})`,

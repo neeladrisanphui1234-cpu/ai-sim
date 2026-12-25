@@ -985,6 +985,12 @@ export class DioramaStage {
   private horizonRewindDuration = 1.6;
   private shotProgress: number | null = null;
   private recordingCaptureActive = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private hideLineupLabels = false;
+  private lineupScoreOverrides: Record<string, number> | null = null;
+  private mapEventFocusActive = false;
+  private mapEventFocusHint: CameraFocus | null = null;
+  private hideHorizonArchOverride = false;
   private pendingStageMode: StageMode | null = null;
   private transitionCanvas: HTMLCanvasElement;
   private transitionCtx: CanvasRenderingContext2D | null = null;
@@ -1257,7 +1263,37 @@ export class DioramaStage {
     ctx.fillText(label, w / 2, h * 0.74);
   }
 
+  private disposeLineupScene(): void {
+    if (!this.lineupScene) {
+      this.lineupColumns = [];
+      return;
+    }
+    this.lineupScene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
+        const r = obj as THREE.Mesh | THREE.Line;
+        r.geometry?.dispose();
+        if (Array.isArray(r.material)) {
+          r.material.forEach((m) => m.dispose());
+        } else {
+          r.material?.dispose();
+        }
+      } else if ((obj as THREE.Sprite).isSprite) {
+        const spr = obj as THREE.Sprite;
+        (spr.material as THREE.SpriteMaterial).map?.dispose();
+        (spr.material as THREE.SpriteMaterial).dispose();
+      }
+    });
+    for (const col of this.lineupColumns) {
+      col.labelTex.dispose();
+    }
+    this.lineupColumns = [];
+    this.lineupFloorMat = null;
+    this.lineupScene = null;
+    this.lineupCamera = null;
+  }
+
   private buildLineupScene(models: ModelLane[], initialEraIdx: number, aspect: number): void {
+    this.disposeLineupScene();
     const ls = new THREE.Scene();
     ls.background = new THREE.Color(0x0b1222);
     ls.fog = new THREE.FogExp2(0x0b1222, 0.022);
@@ -1410,20 +1446,40 @@ export class DioramaStage {
       if (!m) continue;
       const era = m.eras[Math.min(Math.max(0, eraIndex), Math.max(0, m.eras.length - 1))] ?? m.eras[0];
       if (!era) continue;
-      const val = this.getLineupMetricValue(era);
+      const overrideVal =
+        this.lineupScoreOverrides && typeof this.lineupScoreOverrides[col.id] === 'number'
+          ? this.lineupScoreOverrides[col.id]
+          : null;
+      const val = overrideVal !== null ? overrideVal : this.getLineupMetricValue(era);
       col.tgtHeight = Math.max(0.28, (Math.min(100, Math.max(0, val)) / 100) * 5.0);
-      const valText = this.lineupMetric === 'avg' ? val.toFixed(1) : `${Math.round(val)}`;
+      const valText =
+        overrideVal !== null || this.lineupMetric === 'avg'
+          ? val.toFixed(1)
+          : `${Math.round(val)}`;
       const key = `${col.name}|${valText}|${metricLabel}|${this.lightingPreset}`;
       if (col.lastValueKey !== key) {
         col.lastValueKey = key;
         this.drawLineupLabel(col.labelCanvas, `${col.name} · ${metricLabel}`, valText, col.color);
         col.labelTex.needsUpdate = true;
       }
+      col.labelSprite.visible = !this.hideLineupLabels;
     }
   }
 
   public setLineupMetric(metric: LineupMetric): void {
     this.lineupMetric = metric;
+    this.syncLineupTargets(this.currentModels, this.streetEraIndex);
+  }
+
+  public setHideLineupLabels(hide: boolean): void {
+    this.hideLineupLabels = hide;
+    for (const col of this.lineupColumns) {
+      col.labelSprite.visible = !hide;
+    }
+  }
+
+  public setLineupScoreOverrides(scores: Record<string, number> | null): void {
+    this.lineupScoreOverrides = scores;
     this.syncLineupTargets(this.currentModels, this.streetEraIndex);
   }
 
@@ -1516,8 +1572,14 @@ export class DioramaStage {
   }
 
   private getHorizonTickLabels(): string[] {
-    const n = Math.max(2, this.currentModels[0]?.eras.length || 8);
-    const defaultTicks = ['1947', '1957', '1967', '1972', '1982', '1992', '2002', '2026'];
+    const n = Math.max(2, this.currentModels[0]?.eras.length || this.region.eras.length || 8);
+    const regionFallbackTicks = this.region.eras.map((e, idx) => {
+      const years = e.yearRange.match(/\d{4}/g);
+      if (years && years.length > 0) {
+        return idx === this.region.eras.length - 1 ? years[years.length - 1] : years[0];
+      }
+      return `E${idx + 1}`;
+    });
     const labels: string[] = [];
     for (let idx = 0; idx < n; idx++) {
       const raw = this.knownEraLabels[idx] || '';
@@ -1525,8 +1587,8 @@ export class DioramaStage {
       const years = clean.match(/\d{4}/g);
       if (years && years.length > 0) {
         labels.push(idx === n - 1 ? years[years.length - 1] : years[0]);
-      } else if (n === defaultTicks.length) {
-        labels.push(defaultTicks[idx]);
+      } else if (regionFallbackTicks[idx]) {
+        labels.push(regionFallbackTicks[idx]);
       } else {
         labels.push(`E${idx + 1}`);
       }
@@ -1777,9 +1839,13 @@ export class DioramaStage {
 
   private updateHorizonArch(elapsed: number, delta = 0.016): void {
     if (!this.horizonArchGroup || !this.horizonProgressArc || !this.horizonBead) return;
-    // Keep horizon arch visible on overview or while rewinding to Turn 0
+    // Keep horizon arch visible on overview or while rewinding to Turn 0,
+    // but hide when zoomed into a single mapEvent hero slab or explicitly suppressed.
     const showArch =
-      this.stageMode === 'map' && (this.focus === 'all' || this.horizonRewindActive);
+      this.stageMode === 'map' &&
+      !this.mapEventFocusActive &&
+      !this.hideHorizonArchOverride &&
+      (this.focus === 'all' || this.horizonRewindActive);
     this.horizonArchGroup.visible = showArch;
     if (!showArch) return;
 
@@ -1886,13 +1952,30 @@ export class DioramaStage {
     initialEraIndex = 0,
     sharedWorld?: SharedWorldData,
     worldConfig?: WorldConfig,
+    regionOverride?: RegionConfig,
+    eraLabelsOverride?: string[],
   ): void {
+    if (regionOverride) {
+      this.region = regionOverride;
+    }
+    if (eraLabelsOverride && eraLabelsOverride.length > 0) {
+      this.knownEraLabels = [...eraLabelsOverride];
+      this.currentEraLabel = eraLabelsOverride[initialEraIndex] ?? eraLabelsOverride[0];
+    } else if (regionOverride) {
+      this.knownEraLabels = regionOverride.eras.map((e) => e.yearRange);
+      this.currentEraLabel = regionOverride.geo.sceneLabels.firstEraFallback;
+    }
+
     this.currentModels = models;
     this.streetEraIndex = Math.max(0, Math.floor(Number.isFinite(initialEraIndex) ? initialEraIndex : 0));
     this.spotlightOverride = null;
+    this.lineupScoreOverrides = null;
     this.clearSlabs();
     this.buildSlabs(models, this.streetEraIndex);
     this.rebuildHorizonArch();
+    const rect = this.container.getBoundingClientRect();
+    const aspect = Math.max(rect.width || this.container.clientWidth || 1280, 320) / Math.max(rect.height || this.container.clientHeight || 720, 240);
+    this.buildLineupScene(models, this.streetEraIndex, aspect);
     this.officesWorld.setModels(models);
 
     const resolvedWorld = normalizeWorldConfig(worldConfig, sharedWorld) ?? BENGAL_WORLD_CONFIG;
@@ -3145,10 +3228,18 @@ export class DioramaStage {
     return 'street';
   }
 
-  public updateEpisodeEra(models: ModelLane[], eraIndex: number, eraLabel?: string): void {
+  public updateEpisodeEra(
+    models: ModelLane[],
+    eraIndex: number,
+    eraLabel?: string,
+    eraLabelsOverride?: string[],
+  ): void {
     this.currentModels = models;
     const safeIdx = Number.isFinite(eraIndex) ? Math.max(0, Math.floor(eraIndex)) : 0;
     this.streetEraIndex = safeIdx;
+    if (eraLabelsOverride && eraLabelsOverride.length > 0) {
+      this.knownEraLabels = [...eraLabelsOverride];
+    }
     if (eraLabel) {
       this.currentEraLabel = eraLabel;
       this.knownEraLabels[safeIdx] = eraLabel;
@@ -3172,7 +3263,7 @@ export class DioramaStage {
     const avgEcon = count > 0 ? sumEcon / count : 50;
 
     this.sharedWorldStage.syncEra(safeIdx, avgEcon, this.lowestStability);
-    if (this.focus === 'all' || this.focus === 'split') {
+    if ((this.focus === 'all' || this.focus === 'split') && !this.mapEventFocusActive) {
       this.updateHeroOverviewCamera(false);
     }
 
@@ -3188,6 +3279,7 @@ export class DioramaStage {
       );
     }
     this.syncLineupTargets(models, safeIdx);
+    this.updateHorizonYearLabels(safeIdx);
   }
 
   public setRecordingCaptureMode(active: boolean): void {
@@ -3363,6 +3455,75 @@ export class DioramaStage {
     this.camTransitionDuration = 1.1;
   }
 
+  public setHideHorizonArch(hide: boolean): void {
+    this.hideHorizonArchOverride = hide;
+  }
+
+  private resolveMapEventHeroSlab(): SlabController | undefined {
+    const candidateId =
+      this.mapEventFocusHint &&
+      this.mapEventFocusHint !== 'all' &&
+      this.mapEventFocusHint !== 'split'
+        ? this.mapEventFocusHint
+        : this.focus !== 'all' && this.focus !== 'split'
+          ? this.focus
+          : 'real';
+    return this.slabs.find((s) => s.id === candidateId) ?? this.slabs[this.slabs.length - 1] ?? this.slabs[0];
+  }
+
+  private applyMapCameraTarget(): void {
+    if (this.mapEventFocusActive) {
+      const heroSlab = this.resolveMapEventHeroSlab();
+      for (const s of this.slabs) {
+        const keepVisible = !heroSlab || s.id === heroSlab.id;
+        s.root.visible = keepVisible;
+        s.calloutSprite.visible = false;
+      }
+      if (heroSlab && Number.isFinite(heroSlab.root.position.x)) {
+        const hx = heroSlab.root.position.x;
+        this.camPosTarget.set(hx + 0.24, 7.65, 5.75);
+        this.camTargetTarget.set(hx + 0.24, 0.22, -0.08);
+        return;
+      }
+    } else {
+      for (const s of this.slabs) {
+        s.root.visible = true;
+        s.calloutSprite.visible = true;
+      }
+    }
+
+    if (this.focus === 'all' || this.focus === 'split') {
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
+      return;
+    }
+
+    const slab = this.slabs.find((s) => s.id === this.focus);
+    if (slab && Number.isFinite(slab.root.position.x)) {
+      const x = slab.root.position.x;
+      this.camPosTarget.set(x + 1.15, 5.2, 7.6);
+      this.camTargetTarget.set(x + 0.1, 0.45, 0.15);
+    } else {
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
+    }
+  }
+
+  public setMapEventFocus(active: boolean, focusHint?: CameraFocus | null): void {
+    const nextHint = focusHint ?? null;
+    if (this.mapEventFocusActive === active && this.mapEventFocusHint === nextHint) {
+      return;
+    }
+    this.mapEventFocusActive = active;
+    this.mapEventFocusHint = nextHint;
+    this.userControlling = false;
+    this.camPosStart.copy(this.camPosCurrent);
+    this.camTargetStart.copy(this.camTargetCurrent);
+    this.camTransitionT = 0;
+    this.camTransitionDuration = active ? 0.85 : 0.95;
+    this.applyMapCameraTarget();
+  }
+
   public setFocus(focus: CameraFocus): void {
     const safeFocus = typeof focus === 'string' && focus.trim() ? focus.trim() : 'all';
     if (this.coldOpenActive && this.coldOpenCamFocus === safeFocus) {
@@ -3396,22 +3557,7 @@ export class DioramaStage {
     this.camPosStart.copy(this.camPosCurrent);
     this.camTargetStart.copy(this.camTargetCurrent);
     this.camTransitionT = 0;
-
-    if (safeFocus === 'all' || safeFocus === 'split') {
-      this.camPosTarget.copy(this.heroCamPos);
-      this.camTargetTarget.copy(this.heroCamTarget);
-      return;
-    }
-
-    const slab = this.slabs.find((s) => s.id === safeFocus);
-    if (slab && Number.isFinite(slab.root.position.x)) {
-      const x = slab.root.position.x;
-      this.camPosTarget.set(x + 1.15, 5.2, 7.6);
-      this.camTargetTarget.set(x + 0.1, 0.45, 0.15);
-    } else {
-      this.camPosTarget.copy(this.heroCamPos);
-      this.camTargetTarget.copy(this.heroCamTarget);
-    }
+    this.applyMapCameraTarget();
   }
 
   private updateSlabVisuals(ctrl: SlabController, elapsed: number, delta: number): void {
@@ -3445,6 +3591,7 @@ export class DioramaStage {
     ctrl.root.scale.setScalar(Number.isFinite(ctrl.hoverScale) ? ctrl.hoverScale : 1);
 
     // Subtle floating callout bob (reset x to anchor before screen-space collision pass)
+    ctrl.calloutSprite.visible = !this.mapEventFocusActive;
     ctrl.calloutSprite.position.x = 0.05;
     ctrl.calloutSprite.position.y = 2.85 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
     (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = activeSpotlight && activeSpotlight !== ctrl.id ? 0.5 : 1.0;
@@ -3809,26 +3956,39 @@ export class DioramaStage {
     }
   }
 
+  public resize(): void {
+    if (this.disposed) return;
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(rect.width || this.container.clientWidth || 1280, 320);
+    const height = Math.max(rect.height || this.container.clientHeight || 720, 240);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    if (this.lineupCamera) {
+      this.lineupCamera.aspect = width / height;
+      this.lineupCamera.updateProjectionMatrix();
+    }
+    this.renderer.setPixelRatio(
+      this.recordingCaptureActive || this.isSoftwareGl
+        ? 1
+        : Math.min(window.devicePixelRatio, 2),
+    );
+    this.renderer.setSize(width, height);
+    this.transitionCanvas.width = Math.round(width);
+    this.transitionCanvas.height = Math.round(height);
+    if ((this.focus === 'all' || this.focus === 'split') && !this.mapEventFocusActive) {
+      this.updateHeroOverviewCamera(false);
+    }
+  }
+
   private bindEvents(): void {
-    const onResize = () => {
-      if (this.disposed) return;
-      const rect = this.container.getBoundingClientRect();
-      const width = Math.max(rect.width, 320);
-      const height = Math.max(rect.height, 240);
-      this.camera.aspect = width / height;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(
-        this.recordingCaptureActive || this.isSoftwareGl
-          ? 1
-          : Math.min(window.devicePixelRatio, 2),
-      );
-      this.renderer.setSize(width, height);
-      this.transitionCanvas.width = Math.round(width);
-      this.transitionCanvas.height = Math.round(height);
-      if (this.focus === 'all' || this.focus === 'split') {
-        this.updateHeroOverviewCamera();
-      }
-    };
+    const onResize = () => this.resize();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.resize();
+      });
+      this.resizeObserver.observe(this.container);
+    }
 
     const onPointerDown = (e: PointerEvent) => {
       this.pointerDownPos.set(e.clientX, e.clientY);
@@ -3903,6 +4063,8 @@ export class DioramaStage {
 
     this.cleanupListeners = () => {
       window.removeEventListener('resize', onResize);
+      this.resizeObserver?.disconnect();
+      this.resizeObserver = null;
       this.renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       this.renderer.domElement.removeEventListener('pointermove', onPointerMove);
       this.renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -3986,23 +4148,26 @@ export class DioramaStage {
 
       const hasShotClock = this.shotProgress !== null;
       const p = hasShotClock ? this.shotProgress! : 0;
-      const monoProgress = hasShotClock
-        ? 0.45 * (1 - Math.pow(1 - p, 2)) + 0.55 * p
-        : 0;
+      const easeP = hasShotClock ? easeInOutCubic(p) : 0;
+      const pushOut = hasShotClock ? 1 - Math.pow(1 - p, 2) : 0;
 
-      // Continuous subtle orbital sway + gentle distance & FOV creep (never frozen > 1.5s)
-      const swayX = hasShotClock
-        ? 0.62 * Math.sin(monoProgress * Math.PI * 0.45) + Math.sin(elapsed * 0.34) * 0.12
-        : Math.sin(elapsed * 0.32) * 0.42;
+      // Smooth cinematic orbital sweep + gentle push-in around bar cluster
+      const sweepAngle = hasShotClock
+        ? THREE.MathUtils.lerp(-0.34, 0.34, easeP)
+        : Math.sin(elapsed * 0.25) * 0.28;
+      const radius = hasShotClock
+        ? THREE.MathUtils.lerp(13.8, 11.4, pushOut)
+        : 13.0 + Math.sin(elapsed * 0.2) * 0.4;
+      const goalX = Math.sin(sweepAngle) * radius;
+      const goalZ = Math.cos(sweepAngle) * radius;
       const goalY = hasShotClock
-        ? 4.18 - monoProgress * 0.32 + Math.cos(elapsed * 0.26) * 0.04
-        : 4.15 + Math.cos(elapsed * 0.24) * 0.08;
-      const goalZ = hasShotClock
-        ? 13.65 - monoProgress * 1.15
-        : 13.5 + Math.sin(elapsed * 0.21) * 0.3;
-      const goalFov = hasShotClock ? 32.0 - monoProgress * 1.6 : 32.0 + Math.sin(elapsed * 0.18) * 0.35;
+        ? THREE.MathUtils.lerp(4.65, 3.65, easeP) + Math.cos(elapsed * 0.26) * 0.04
+        : 4.2 + Math.cos(elapsed * 0.22) * 0.14;
+      const goalFov = hasShotClock
+        ? THREE.MathUtils.lerp(33.5, 30.2, pushOut)
+        : 32.0 + Math.sin(elapsed * 0.18) * 0.35;
 
-      this.lineupCamCurrent.x = THREE.MathUtils.damp(this.lineupCamCurrent.x, swayX, 3.6, delta);
+      this.lineupCamCurrent.x = THREE.MathUtils.damp(this.lineupCamCurrent.x, goalX, 3.6, delta);
       this.lineupCamCurrent.y = THREE.MathUtils.damp(this.lineupCamCurrent.y, goalY, 3.6, delta);
       this.lineupCamCurrent.z = THREE.MathUtils.damp(this.lineupCamCurrent.z, goalZ, 3.6, delta);
       this.lineupCamera.position.copy(this.lineupCamCurrent);
@@ -4013,7 +4178,7 @@ export class DioramaStage {
         this.lineupCamera.aspect = width / height;
         this.lineupCamera.updateProjectionMatrix();
       }
-      this.lineupCamera.lookAt(this.lineupCamCurrent.x * 0.18, 1.85, 0);
+      this.lineupCamera.lookAt(0, 1.85, 0);
 
       for (const col of this.lineupColumns) {
         col.curHeight = THREE.MathUtils.damp(col.curHeight, col.tgtHeight, 5.2, delta);
@@ -4021,6 +4186,7 @@ export class DioramaStage {
         col.bar.position.y = 0.16 + col.curHeight / 2;
         col.cap.position.y = 0.16 + col.curHeight + 0.06;
         col.labelSprite.position.y = 0.16 + col.curHeight + 0.72;
+        col.labelSprite.visible = !this.hideLineupLabels;
       }
 
       this.renderer.render(this.lineupScene, this.lineupCamera);
@@ -4273,6 +4439,37 @@ export class DioramaStage {
               this.camPosCurrent.y = THREE.MathUtils.damp(this.camPosCurrent.y, goalY, 4.5, delta);
               this.camPosCurrent.z = THREE.MathUtils.damp(this.camPosCurrent.z, goalZ, 4.5, delta);
               this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-5.2 * delta));
+            } else if (this.mapEventFocusActive) {
+              // Single hero map framing with smooth ease-in/out pan + push-in tied to shotProgress (0..1)
+              const easeInOut = hasShotClock ? easeInOutCubic(p) : 0;
+              const panX = hasShotClock
+                ? 0.34 * Math.sin((easeInOut - 0.5) * Math.PI * 0.85) + Math.sin(elapsed * 0.28) * 0.06
+                : Math.sin(elapsed * 0.25) * 0.2;
+              const dollyZ = hasShotClock ? -0.95 * easeInOut : Math.sin(elapsed * 0.2) * 0.18;
+              const dollyY = hasShotClock ? -0.45 * easeInOut : Math.cos(elapsed * 0.18) * 0.08;
+
+              const safeGoalZ = Math.max(4.4, this.camPosTarget.z + dollyZ);
+              const safeGoalY = Math.max(5.8, this.camPosTarget.y + dollyY);
+
+              this.camPosCurrent.x = THREE.MathUtils.damp(
+                this.camPosCurrent.x,
+                this.camPosTarget.x + panX,
+                4.2,
+                delta,
+              );
+              this.camPosCurrent.y = THREE.MathUtils.damp(
+                this.camPosCurrent.y,
+                safeGoalY,
+                4.2,
+                delta,
+              );
+              this.camPosCurrent.z = THREE.MathUtils.damp(
+                this.camPosCurrent.z,
+                safeGoalZ,
+                4.2,
+                delta,
+              );
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.6 * delta));
             } else {
               // Continuous orbital sway + safe monotonic push-in across wide 4-slab and solo holds
               const orbitX = hasShotClock
@@ -4405,6 +4602,7 @@ export class DioramaStage {
     this.cleanupListeners();
     this.controls.dispose();
     this.disposeHorizonArch();
+    this.disposeLineupScene();
     this.atmosphere?.dispose();
     this.streetWorld.dispose();
     this.officesWorld.dispose();
