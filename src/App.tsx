@@ -133,6 +133,7 @@ function AppInner() {
   const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
   const [activeFamilyId, setActiveFamilyId] = useState<string | null>(null);
   const [activeCutscene, setActiveCutscene] = useState<StoryCutsceneSpec | null>(null);
+  const [shotTextVisible, setShotTextVisible] = useState(true);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
   );
@@ -846,6 +847,7 @@ function AppInner() {
 
     let lastShotIdx = -1;
     let lastSubtitle: string | null = null;
+    let lastTextVisible = true;
     let rafId = 0;
     let cancelled = false;
     const virtualStartPerf = performance.now();
@@ -863,6 +865,7 @@ function AppInner() {
         setEraProgress(1);
         stageRef.current?.setEraProgress(1);
         setActiveSpotlightMetric(null);
+        setShotTextVisible(true);
         setScriptPlaying(false);
         setScriptCaption(null);
         return;
@@ -882,10 +885,15 @@ function AppInner() {
         applyStoryShotRef.current(activeWin.shot, activeIdx);
       }
 
-      // Sync subtitle pill strictly inside [textIn, textOut]
+      // Strictly respect [textIn, textOut] for active overlay text cards & subtitle pill
+      const isTextActive = t >= activeWin.textIn && t <= activeWin.textOut;
+      if (isTextActive !== lastTextVisible) {
+        lastTextVisible = isTextActive;
+        setShotTextVisible(isTextActive);
+      }
+
       const rawSub = activeWin.shot.subtitle ?? activeWin.shot.caption ?? null;
-      const nextSub =
-        rawSub && t >= activeWin.textIn && t <= activeWin.textOut ? rawSub : null;
+      const nextSub = rawSub && isTextActive ? rawSub : null;
       if (nextSub !== lastSubtitle) {
         lastSubtitle = nextSub;
         setScriptCaption(nextSub);
@@ -905,6 +913,7 @@ function AppInner() {
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
+      setShotTextVisible(true);
       if (audioEl && !audioEl.paused) {
         audioEl.pause();
       }
@@ -1725,7 +1734,7 @@ function AppInner() {
       {recordError && (
         <div
           role="alert"
-          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92%] flex items-start justify-between gap-3 rounded-xl border border-rose-500/70 bg-[#1c0d12]/95 backdrop-blur-md px-4 py-2.5 text-xs text-rose-100 shadow-2xl"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92%] flex items-start justify-between gap-3 rounded-xl border border-rose-500/70 bg-[#1c0d12]/95 backdrop-blur-[2px] px-4 py-2.5 text-xs text-rose-100 shadow-2xl"
         >
           <div className="min-w-0">
             <span className="font-mono font-bold uppercase tracking-wider text-rose-300 mr-2">
@@ -1817,19 +1826,20 @@ function AppInner() {
         )}
 
         {/* GPU-friendly Spotlight Focus Zoom Overlay */}
-        {activeSpotlightMetric && overlay === 'none' && (
+        {activeSpotlightMetric && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
           <SpotlightZoomOverlay
             metric={activeSpotlightMetric}
             models={episode.models}
             eras={episode.eras}
             eraIndex={eraIndex}
             isTurnZero={isTurnZero}
+            progress={eraProgress}
             onClose={() => setActiveSpotlightMetric(null)}
           />
         )}
 
         {/* Non-graphic Tactical Fork Cue Overlay */}
-        {activeForkCue && overlay === 'none' && (
+        {activeForkCue && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
           <ForkCueOverlay
             key={`${activeForkCue}-${eraIndex}`}
             cueId={activeForkCue}
@@ -1839,13 +1849,20 @@ function AppInner() {
         )}
 
         {/* Optional Story JSON Editorial Silhouette Cutscene */}
-        {activeCutscene && !activeForkCue && overlay === 'none' && (
+        {activeCutscene && !activeForkCue && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
           <div
             role="region"
             aria-label={`Cutscene: ${activeCutscene.label ?? activeCutscene.sceneType}`}
             className="pointer-events-none fixed top-[14%] left-1/2 -translate-x-1/2 z-25 w-[min(600px,92vw)] fork-card-enter"
           >
-            <div className="pointer-events-auto rounded-2xl border border-slate-700/80 bg-[#090f1d]/92 backdrop-blur-md p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+            <div className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-700/80 bg-[#090f1d]/90 backdrop-blur-[2px] p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+              {/* Thin shot progress bar synced to audio.currentTime */}
+              <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2.5px] bg-white/10">
+                <div
+                  className="h-full w-full origin-left bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400"
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, eraProgress))})` }}
+                />
+              </div>
               <SilhouetteCutscene
                 sceneType={activeCutscene.sceneType}
                 leftCount={activeCutscene.leftCount}
@@ -2155,8 +2172,8 @@ function AppInner() {
 
                   {/* Sleek Compact Dialogue Subtitle Card */}
                   <div
-                    className={`rounded-lg backdrop-blur-md border px-3 py-2 shadow-xl transition-all mb-8 ${
-                      isReal ? 'bg-[#161411]/82' : 'bg-[#080b14]/82'
+                    className={`rounded-lg backdrop-blur-[2px] border px-3 py-2 shadow-xl transition-all mb-8 ${
+                      isReal ? 'bg-[#161411]/86' : 'bg-[#080b14]/86'
                     } ${
                       hasSpeakerFocus && isSpeaker
                         ? 'border-amber-400/70'
@@ -2195,7 +2212,7 @@ function AppInner() {
         )}
 
         {/* Highlighted Reasoning Memo Overlay (warm paper card + animated yellow sweep) */}
-        {showMemo && overlay === 'none' && (focusedModel || streetModel) && (() => {
+        {showMemo && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (focusedModel || streetModel) && (() => {
           const memoModel = focusedModel || streetModel!;
           const modelMemos = region.decisionMemos?.[memoModel.id];
           const memoEntry =
@@ -2214,7 +2231,7 @@ function AppInner() {
         })()}
 
         {/* 16:9 Documentary Chart Overlay Card (Budget / Compare / Race) */}
-        {activeChart && overlay === 'none' && (
+        {activeChart && (!scriptPlaying || shotTextVisible) && overlay === 'none' && (
           <DocumentaryChartOverlay
             chartType={activeChart}
             models={episode.models}
@@ -2229,10 +2246,16 @@ function AppInner() {
         {/* Compact Translucent Lower-Third Subtitle Pill (never blocks Offices dialogue or center action) */}
         {scriptPlaying && scriptCaption && overlay === 'none' && (
           <div
-            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 max-w-xl w-fit max-w-[82%] rounded-full border border-white/15 bg-[#080c16]/72 backdrop-blur-md px-4 py-1.5 text-center shadow-lg transition-all ${
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 overflow-hidden max-w-xl w-fit max-w-[82%] rounded-full border border-white/15 bg-[#080c16]/80 backdrop-blur-[2px] px-4 py-1.5 text-center shadow-lg transition-all ${
               activeChart ? 'top-3' : 'bottom-2.5'
             }`}
           >
+            <div className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-white/10">
+              <div
+                className="h-full w-full origin-left bg-amber-300"
+                style={{ transform: `scaleX(${Math.max(0, Math.min(1, eraProgress))})` }}
+              />
+            </div>
             <p className="text-[11px] md:text-xs font-medium text-slate-100/95 leading-snug truncate">
               {scriptCaption}
             </p>

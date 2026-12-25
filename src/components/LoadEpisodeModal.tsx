@@ -247,7 +247,7 @@ export function LoadEpisodeModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#06090f]/86 backdrop-blur-sm p-5"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Episode Pack"

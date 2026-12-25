@@ -8,6 +8,7 @@ interface SpotlightZoomOverlayProps {
   eras: string[];
   eraIndex: number;
   isTurnZero?: boolean;
+  progress?: number;
   onClose?: () => void;
 }
 
@@ -25,6 +26,7 @@ export function SpotlightZoomOverlay({
   eras,
   eraIndex,
   isTurnZero = false,
+  progress,
   onClose,
 }: SpotlightZoomOverlayProps) {
   const { region } = useRegion();
@@ -45,14 +47,25 @@ export function SpotlightZoomOverlay({
   const baselineAvg = region.startingBaseline.avg;
   const totalPts = eras.length + 1;
   const activePointIdx = isTurnZero ? 0 : eraIndex + 1;
+  const pct =
+    typeof progress === 'number' && Number.isFinite(progress)
+      ? Math.max(0, Math.min(1, progress))
+      : 1;
 
   return (
     <div
-      className="fixed inset-0 z-35 flex items-center justify-center bg-[#060911]/58 backdrop-blur-[8px] transition-opacity duration-300 pointer-events-none"
+      className="fixed inset-0 z-35 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] transition-opacity duration-300 pointer-events-none"
       role="region"
       aria-label={`Spotlight Focus: ${label}`}
     >
-      <div className="spotlight-pop pointer-events-auto relative w-[min(760px,92vw)] rounded-2xl border border-amber-400/55 bg-[#0b101d]/94 px-7 py-6 shadow-[0_0_60px_rgba(251,191,36,0.18)]">
+      <div className="spotlight-pop pointer-events-auto relative w-[min(760px,92vw)] overflow-hidden rounded-2xl border border-amber-400/55 bg-[#0b101d]/92 px-7 py-6 shadow-[0_0_60px_rgba(251,191,36,0.18)]">
+        {/* Thin shot progress bar synced to audio.currentTime */}
+        <div className="pointer-events-none absolute top-0 left-0 right-0 h-[3px] bg-white/10">
+          <div
+            className="h-full w-full origin-left bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400"
+            style={{ transform: `scaleX(${pct})` }}
+          />
+        </div>
         <div className="flex items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-amber-400/18 border border-amber-400/50 text-amber-300">

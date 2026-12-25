@@ -304,7 +304,7 @@ export function TopBar({
             {controlsOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-full mt-2 w-[310px] rounded-2xl border border-slate-700/90 bg-[#0d1322]/98 backdrop-blur-md p-3 shadow-2xl z-50 space-y-3"
+                className="absolute right-0 top-full mt-2 w-[310px] rounded-2xl border border-slate-700/90 bg-[#0d1322]/96 backdrop-blur-[2px] p-3 shadow-2xl z-50 space-y-3"
               >
                 {/* Playback & Era Stepping */}
                 <div>

@@ -68,7 +68,7 @@ export function FamiliesOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#06090f]/84 backdrop-blur-sm p-4 md:p-6"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 md:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Single-Family Documentary Stage"
