@@ -162,7 +162,7 @@ export function TopBar({
     stageMode === 'delta';
 
   return (
-    <header className="relative z-20 flex items-center justify-between gap-2 px-3.5 py-2 bg-[#0b0f1c]/96 border-b border-slate-800/90">
+    <header className="relative z-20 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-1.5 bg-[#0b0f1c]/96 border-b border-slate-800/90">
       {/* Left: Episode Title + Region Selector + Tear-off Calendar Era Card */}
       <div className="flex items-center gap-2.5 min-w-0">
         <h1 className="font-[var(--font-display)] text-sm lg:text-base font-bold tracking-tight text-slate-50 truncate whitespace-nowrap">
@@ -352,6 +352,36 @@ export function TopBar({
                 {scriptPlaying ? `Script ${scriptIndex + 1}/${scriptTotal}` : 'Play Story Script'}
               </span>
             </button>
+
+            {/* Load Audio (MP3/WAV) Master Clock directly beside Play Story Script */}
+            <div className="flex items-center rounded-lg border border-sky-500/45 bg-[#141a29] overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => voiceoverInputRef.current?.click()}
+                title={
+                  voiceoverFileName
+                    ? `Master Clock Audio: ${voiceoverFileName} (click to replace)`
+                    : 'Load local MP3/WAV as audio-first master clock for Play Story Script'
+                }
+                className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-950/50 transition-colors whitespace-nowrap"
+              >
+                <Mic className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="max-w-[96px] truncate">
+                  {voiceoverFileName ? voiceoverFileName : 'Load Audio'}
+                </span>
+              </button>
+              {voiceoverFileName && (
+                <button
+                  type="button"
+                  onClick={() => onSelectVoiceoverFile(null)}
+                  title="Clear loaded audio master clock"
+                  aria-label="Clear loaded audio"
+                  className="px-1.5 py-1.5 border-l border-sky-500/35 text-slate-400 hover:text-white hover:bg-sky-950/60 transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
 
             {/* Record & Play Script (calls getDisplayMedia directly on click) */}
             <button

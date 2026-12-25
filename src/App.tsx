@@ -1723,8 +1723,65 @@ function AppInner() {
         </div>
       )}
 
-      {/* Hidden HTML5 Master Audio Clock */}
-      <audio ref={masterAudioRef} preload="auto" className="hidden" />
+      {/* Master Audio Clock Bar (visible when MP3/WAV is loaded; hidden during Clean Record Mode) */}
+      <div
+        className={
+          voiceoverFileName && !cleanRecordMode
+            ? 'relative z-20 flex items-center gap-3 px-4 py-1 bg-[#090d16]/96 border-b border-sky-500/30'
+            : 'hidden'
+        }
+      >
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300 shrink-0 truncate max-w-[180px]">
+          Clock: {voiceoverFileName}
+        </span>
+        <audio
+          ref={masterAudioRef}
+          controls
+          preload="auto"
+          className="h-7 flex-1 min-w-0"
+          onSeeked={(ev) => {
+            const t = ev.currentTarget.currentTime;
+            if (!Number.isFinite(t) || storyShots.length === 0) return;
+            let cursor = 0;
+            let activeIdx = 0;
+            let activeStart = 0;
+            let activeEnd = 4;
+            let activeTextIn = 0;
+            let activeTextOut = 4;
+            for (let i = 0; i < storyShots.length; i++) {
+              const s = storyShots[i];
+              const start = s.tStart !== undefined ? s.tStart : cursor;
+              const end =
+                s.tEnd !== undefined && s.tEnd > start
+                  ? s.tEnd
+                  : start + Math.max(0.4, (s.durationMs ?? 4000) / 1000);
+              if (t >= start) {
+                activeIdx = i;
+                activeStart = start;
+                activeEnd = end;
+                activeTextIn = s.textIn !== undefined ? s.textIn : start;
+                activeTextOut = s.textOut !== undefined ? s.textOut : end;
+              }
+              cursor = Math.max(cursor, end);
+            }
+            const shot = storyShots[activeIdx];
+            if (shot) {
+              setScriptIndex(activeIdx);
+              applyStoryShotRef.current(shot, activeIdx);
+              const rawSub = shot.subtitle ?? shot.caption ?? null;
+              setScriptCaption(
+                rawSub && t >= activeTextIn && t <= activeTextOut ? rawSub : null,
+              );
+              const prog = Math.max(
+                0,
+                Math.min(1, (t - activeStart) / Math.max(0.1, activeEnd - activeStart)),
+              );
+              setEraProgress(prog);
+              stageRef.current?.setEraProgress(prog);
+            }
+          }}
+        />
+      </div>
 
       {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
       <main className={`relative flex-1 min-h-0 w-full ${recordingTarget ? 'cursor-none' : ''}`}>
