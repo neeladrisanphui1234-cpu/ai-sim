@@ -177,6 +177,8 @@ function AppInner() {
   const stageRef = useRef<DioramaStage | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
   const [recordError, setRecordError] = useState<string | null>(null);
+  const [savedToast, setSavedToast] = useState<string | null>(null);
+  const savedToastTimerRef = useRef<number | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const recordDelayTimerRef = useRef<number | null>(null);
   const recordEraStartIdxRef = useRef<number>(0);
@@ -1267,6 +1269,17 @@ function AppInner() {
     [availableWorldPresets],
   );
 
+  const showSavedToast = useCallback((filename: string) => {
+    setSavedToast(`Saved ${filename}`);
+    if (savedToastTimerRef.current !== null) {
+      window.clearTimeout(savedToastTimerRef.current);
+    }
+    savedToastTimerRef.current = window.setTimeout(() => {
+      savedToastTimerRef.current = null;
+      setSavedToast(null);
+    }, 4500);
+  }, []);
+
   const stopVideoRecording = useCallback(() => {
     if (recordDelayTimerRef.current !== null) {
       window.clearTimeout(recordDelayTimerRef.current);
@@ -1280,8 +1293,12 @@ function AppInner() {
     setRecordingTarget(null);
     setRecordingElapsedSec(0);
     const finalizedShots = finalizeShotSession(false);
-    void rec.stopAndDownload(finalizedShots);
-  }, [finalizeShotSession]);
+    void rec.stopAndDownload(finalizedShots).then((res) => {
+      if (res?.saved) {
+        showSavedToast(res.filename || 'recording.webm');
+      }
+    });
+  }, [finalizeShotSession, showSavedToast]);
 
   const handleStopRecordVideo = useCallback(() => {
     clearCornerDiceChoreography();
@@ -1325,6 +1342,7 @@ function AppInner() {
   const handleStartRecordVideo = useCallback(
     async (target: RecordModeTarget) => {
       setRecordError(null);
+      setSavedToast(null);
       soundRef.current?.unlock();
       if (target === 'script' && storyShots.length === 0) {
         setRecordError('Error: No Story Script shots are loaded to record.');
@@ -1337,7 +1355,7 @@ function AppInner() {
 
       try {
         const audioStream = soundRef.current?.getRecordingAudioStream() ?? null;
-        // Called immediately inside click handler to preserve browser user-gesture rules
+        // FIRST await getDisplayMedia (inside user gesture) and verify MediaRecorder.state === 'recording'
         const recorder = await CanvasVideoRecorder.start(
           audioStream,
           {
@@ -1350,6 +1368,11 @@ function AppInner() {
             handleStopRecordVideo();
           },
         );
+        if (recorder.getState() !== 'recording') {
+          await recorder.stopAndDownload([]);
+          throw new Error(`MediaRecorder did not enter recording state (got "${recorder.getState()}").`);
+        }
+
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
         setCleanRecordMode(true);
@@ -1371,10 +1394,10 @@ function AppInner() {
           if (recordDelayTimerRef.current !== null) {
             window.clearTimeout(recordDelayTimerRef.current);
           }
-          // Wait ~300ms so the first captured frame is clean before Shot 1 fires
+          // Wait ~300ms so the first captured frame is clean before Shot 1 fires from 0:00
           recordDelayTimerRef.current = window.setTimeout(() => {
             recordDelayTimerRef.current = null;
-            if (!recorderRef.current) return;
+            if (!recorderRef.current || recorderRef.current.getState() !== 'recording') return;
             setScriptIndex(0);
             setScriptPlaying(true);
           }, 300);
@@ -1425,14 +1448,17 @@ function AppInner() {
     return () => clearInterval(t);
   }, [recordingTarget]);
 
-  // Auto-stop recording when Era or Story Script reaches its end
+  // Auto-stop recording when Era or Story Script reaches its natural end (wait 0.5s tail)
   useEffect(() => {
     if (!recordingTarget) return;
     if (recordingTarget === 'script') {
       if (scriptPlaying) {
         recordPlaybackSeenRef.current = true;
       } else if (recordPlaybackSeenRef.current) {
-        stopVideoRecording();
+        const tailTimer = window.setTimeout(() => {
+          stopVideoRecording();
+        }, 500);
+        return () => window.clearTimeout(tailTimer);
       }
     } else if (recordingTarget === 'era') {
       if (movieMode) {
@@ -1446,14 +1472,20 @@ function AppInner() {
         setMoviePaused(false);
         setOverlay('none');
         setEraIndex(recordEraStartIdxRef.current);
-        stopVideoRecording();
+        const tailTimer = window.setTimeout(() => {
+          stopVideoRecording();
+        }, 500);
+        return () => window.clearTimeout(tailTimer);
       }
     }
   }, [recordingTarget, scriptPlaying, movieMode, eraIndex, stopVideoRecording]);
 
-  // Cleanup active recorder on unmount
+  // Cleanup active recorder & toast timer on unmount
   useEffect(() => {
     return () => {
+      if (savedToastTimerRef.current !== null) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
       if (recorderRef.current) {
         soundRef.current?.stopVoiceover();
         const shots = finalizeShotSession(false);
@@ -1475,6 +1507,20 @@ function AppInner() {
           target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
+        return;
+      }
+
+      // Never trigger global play/zoom on accidental Enter presses outside explicit inputs/buttons
+      if (e.key === 'Enter') {
+        const isButton = Boolean(target && (target.tagName === 'BUTTON' || target.getAttribute('role') === 'button' || target.getAttribute('role') === 'menuitem'));
+        if (!isButton) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      // Prevent global Space shortcut from firing while focused on a button
+      if (e.key === ' ' && target && (target.tagName === 'BUTTON' || target.getAttribute('role') === 'menuitem')) {
         return;
       }
 
@@ -1704,29 +1750,47 @@ function AppInner() {
         />
       )}
 
-      {/* Tiny transparent hover-only corner pill when toolbar/UI is hidden */}
-      {cleanRecordMode && (
-        <div className="fixed top-2 right-2.5 z-50 group p-1.5">
-          {recordingTarget !== null ? (
+      {/* Fixed corner REC pill while recording (blinking dot + REC 0:00 / total + Stop & Save) */}
+      {recordingTarget !== null && (() => {
+        let cursorSec = 0;
+        for (const s of storyShots) {
+          const start = s.tStart !== undefined ? s.tStart : cursorSec;
+          const durSec = Math.max(0.4, (s.durationMs ?? 4000) / 1000);
+          const end = s.tEnd !== undefined && s.tEnd > start ? s.tEnd : start + durSec;
+          cursorSec = Math.max(cursorSec, end);
+        }
+        const totalSec = Math.max(0, Math.round(cursorSec));
+        const fmt = (sec: number) =>
+          `${Math.floor(sec / 60)}:${String(Math.max(0, Math.floor(sec % 60))).padStart(2, '0')}`;
+        return (
+          <div className="fixed top-2.5 right-3 z-50 flex items-center gap-2 rounded-full border border-rose-500/65 bg-[#180a0e]/92 backdrop-blur-[2px] px-3 py-1.5 text-[11px] font-mono text-rose-100 shadow-2xl">
+            <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+            <span className="font-bold tracking-wider">
+              REC {fmt(recordingElapsedSec)} / {fmt(totalSec)}
+            </span>
             <button
               type="button"
               onClick={handleStopRecordVideo}
-              title="Stop Recording & Restore UI (Esc)"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0b0f1c]/70 backdrop-blur-sm border border-rose-500/45 text-[11px] font-semibold text-rose-200 hover:bg-rose-600/80 hover:text-white shadow-lg"
+              title="Stop Recording & Save .webm (Esc)"
+              className="ml-1 rounded-full bg-rose-600 hover:bg-rose-500 px-2.5 py-0.5 text-[10px] font-bold text-white transition-colors cursor-pointer"
             >
-              <span className="w-2 h-2 rounded-xs bg-rose-400" />
-              <span>Stop</span>
+              Stop &amp; Save
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setCleanRecordMode(false)}
-              title="Show UI (H / Esc)"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0b0f1c]/70 backdrop-blur-sm border border-slate-600/50 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 shadow-lg"
-            >
-              <span>Show UI (H)</span>
-            </button>
-          )}
+          </div>
+        );
+      })()}
+
+      {/* Tiny transparent hover-only corner pill when UI is hidden manually (not recording) */}
+      {cleanRecordMode && recordingTarget === null && (
+        <div className="fixed top-2 right-2.5 z-50 group p-1.5">
+          <button
+            type="button"
+            onClick={() => setCleanRecordMode(false)}
+            title="Show UI (H / Esc)"
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0b0f1c]/70 backdrop-blur-[2px] border border-slate-600/50 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 shadow-lg"
+          >
+            <span>Show UI (H)</span>
+          </button>
         </div>
       )}
 
@@ -1748,6 +1812,24 @@ function AppInner() {
             className="shrink-0 rounded-md border border-rose-400/40 px-2 py-0.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 transition-colors"
           >
             Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Green Saved .webm confirmation toast */}
+      {savedToast && (
+        <div
+          role="status"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-md flex items-center gap-2.5 rounded-xl border border-emerald-500/70 bg-[#0b1f17]/95 backdrop-blur-[2px] px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl"
+        >
+          <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+          <span className="font-mono truncate">{savedToast}</span>
+          <button
+            type="button"
+            onClick={() => setSavedToast(null)}
+            className="ml-2 rounded px-1.5 py-0.5 text-[10px] border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/20"
+          >
+            OK
           </button>
         </div>
       )}

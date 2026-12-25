@@ -137,17 +137,25 @@ export function TopBar({
   onStopRecordVideo,
 }: TopBarProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [renderMenuOpen, setRenderMenuOpen] = useState(false);
   const controlsRef = useRef<HTMLDivElement | null>(null);
+  const renderMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!controlsOpen) return;
+    if (!controlsOpen && !renderMenuOpen) return;
     const onPointerDown = (ev: PointerEvent) => {
       if (controlsRef.current && !controlsRef.current.contains(ev.target as Node)) {
         setControlsOpen(false);
       }
+      if (renderMenuRef.current && !renderMenuRef.current.contains(ev.target as Node)) {
+        setRenderMenuOpen(false);
+      }
     };
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setControlsOpen(false);
+      if (ev.key === 'Escape') {
+        setControlsOpen(false);
+        setRenderMenuOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -155,7 +163,7 @@ export function TopBar({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [controlsOpen]);
+  }, [controlsOpen, renderMenuOpen]);
 
   const isGroundCutscene =
     stageMode === 'street' ||
@@ -229,54 +237,102 @@ export function TopBar({
             <span>Episode Pack</span>
           </button>
 
-          {/* Primary 2: Play / Pause Story Script */}
-          <button
-            type="button"
-            onClick={onToggleStoryScript}
-            title="Play or Pause Story Script"
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-bold transition-colors whitespace-nowrap ${
-              scriptPlaying
-                ? 'bg-amber-400 border-amber-300 text-slate-950 hover:bg-amber-300'
-                : 'bg-sky-500/18 border-sky-400/60 text-sky-100 hover:bg-sky-500/28'
-            }`}
-          >
-            {scriptPlaying ? (
-              <Pause className="w-3.5 h-3.5" />
+          {/* Primary 2: Unified [ Render ▾ ] split dropdown (Preview OR Render & Record) */}
+          <div className="relative" ref={renderMenuRef}>
+            {isRecordingVideo ? (
+              <button
+                type="button"
+                onClick={onStopRecordVideo}
+                title="Stop recording and save .webm"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-red-400/80 bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>
+                  Stop &amp; Save {recordingTarget === 'script' ? '· ' + formatTimer(recordingElapsedSec) : ''}
+                </span>
+              </button>
             ) : (
-              <Play className="w-3.5 h-3.5" />
+              <button
+                type="button"
+                onClick={() => setRenderMenuOpen((v) => !v)}
+                aria-expanded={renderMenuOpen}
+                aria-haspopup="menu"
+                title="Preview playback or Render & Record current tab"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-bold transition-colors whitespace-nowrap ${
+                  scriptPlaying
+                    ? 'bg-amber-400 border-amber-300 text-slate-950 hover:bg-amber-300'
+                    : renderMenuOpen
+                      ? 'bg-rose-500/30 border-rose-400/80 text-white'
+                      : 'bg-rose-600/22 border-rose-400/65 text-rose-100 hover:bg-rose-600/35'
+                }`}
+              >
+                {scriptPlaying ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : (
+                  <Clapperboard className="w-3.5 h-3.5 text-rose-300" />
+                )}
+                <span>
+                  {scriptPlaying ? `Preview ${scriptIndex + 1}/${scriptTotal}` : 'Render'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    renderMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
             )}
-            <span>
-              {scriptPlaying
-                ? `Playing ${scriptIndex + 1}/${scriptTotal}`
-                : 'Play'}
-            </span>
-          </button>
 
-          {/* Primary 3: Record & Play (or Stop while recording) */}
-          {isRecordingVideo ? (
-            <button
-              type="button"
-              onClick={onStopRecordVideo}
-              title="Stop recording and download .webm"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-400/80 bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors whitespace-nowrap"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>
-                Stop {recordingTarget === 'script' ? 'Script' : ''} ·{' '}
-                {formatTimer(recordingElapsedSec)}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onStartRecordVideo('script')}
-              title="Auto-record current tab (60fps HTML + 3D + Audio) and play Story Script"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-rose-500/70 bg-rose-600/25 hover:bg-rose-600/40 text-rose-100 text-xs font-bold transition-colors whitespace-nowrap"
-            >
-              <Clapperboard className="w-3.5 h-3.5 text-rose-300" />
-              <span>Record &amp; Play</span>
-            </button>
-          )}
+            {renderMenuOpen && !isRecordingVideo && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-slate-700/90 bg-[#0d1322]/96 backdrop-blur-[2px] p-1.5 shadow-2xl z-50 space-y-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setRenderMenuOpen(false);
+                    onToggleStoryScript();
+                  }}
+                  className="w-full flex items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-slate-800/90 transition-colors"
+                >
+                  {scriptPlaying ? (
+                    <Pause className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  ) : (
+                    <Play className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white">
+                      {scriptPlaying ? 'Stop Preview' : 'Render (Preview)'}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Play audio + script from 0:00 without recording.
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setRenderMenuOpen(false);
+                    onStartRecordVideo('script');
+                  }}
+                  className="w-full flex items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-rose-500/15 border border-transparent hover:border-rose-500/40 transition-colors"
+                >
+                  <Clapperboard className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-rose-200">
+                      Render &amp; Record
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Confirm tab capture first, then play from 0:00 &amp; save .webm.
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Collapsible [ Controls ▾ ] Dropdown containing all secondary tools & shortcuts */}
           <div className="relative" ref={controlsRef}>

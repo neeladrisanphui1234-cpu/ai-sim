@@ -252,12 +252,20 @@ export class CanvasVideoRecorder {
     return this.startPerfMs;
   }
 
+  public getState(): RecordingState {
+    return this.mediaRecorder.state;
+  }
+
   public getElapsedSec(): number {
     return Math.max(0, (performance.now() - this.startPerfMs) / 1000);
   }
 
-  public async stopAndDownload(shots: ShotEventLogEntry[]): Promise<void> {
-    if (this.stopped) return;
+  public async stopAndDownload(
+    shots: ShotEventLogEntry[],
+  ): Promise<{ saved: boolean; filename: string; bytes: number }> {
+    if (this.stopped) {
+      return { saved: false, filename: '', bytes: 0 };
+    }
     this.stopped = true;
 
     try {
@@ -302,8 +310,10 @@ export class CanvasVideoRecorder {
       console.info(
         `[VideoRecorder] Finalized ${videoFilename}: state=${recStateBeforeStop}->${this.mediaRecorder.state}, chunks=${this.chunks.length}, bytes=${videoBlob.size}, mime=${outputMime}`,
       );
+      let saved = false;
       if (videoBlob.size > 0) {
         triggerBlobDownload(videoBlob, videoFilename);
+        saved = true;
       } else {
         console.warn(
           `[VideoRecorder] Recorded blob size is 0 bytes (state=${recStateBeforeStop}->${this.mediaRecorder.state}, chunks=${this.chunks.length}); skipping empty download.`,
@@ -324,8 +334,11 @@ export class CanvasVideoRecorder {
       window.setTimeout(() => {
         downloadCompactEventLog(eventLogPayload);
       }, 320);
+
+      return { saved, filename: videoFilename, bytes: videoBlob.size };
     } catch (err) {
       console.warn('[VideoRecorder] Export warning:', err);
+      return { saved: false, filename: '', bytes: 0 };
     }
   }
 }
