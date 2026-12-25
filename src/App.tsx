@@ -186,6 +186,7 @@ function AppInner() {
   const endStopTimerRef = useRef<number | null>(null);
   const lastTriggeredShotIdxRef = useRef<number>(-1);
   const [tabHiddenDuringRec, setTabHiddenDuringRec] = useState(false);
+  const [recHasLiveAudio, setRecHasLiveAudio] = useState(false);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const recordDelayTimerRef = useRef<number | null>(null);
   const recordEraStartIdxRef = useRef<number>(0);
@@ -1243,20 +1244,32 @@ function AppInner() {
 
   const handleLoadStoryScript = useCallback(
     (shots: StoryShot[]) => {
-      soundRef.current?.unlock();
       clearCornerDiceChoreography();
+      isStartingRef.current = false;
+      lastTriggeredShotIdxRef.current = -1;
+      soundRef.current?.stopVoiceover();
+      if (masterAudioRef.current) {
+        masterAudioRef.current.pause();
+        masterAudioRef.current.currentTime = 0;
+        masterAudioRef.current.muted = false;
+      }
       setMovieMode(false);
       setMoviePaused(false);
       setIsPlaying(false);
+      setScriptPlaying(false);
+      setScriptCaption(null);
       setOverlay('none');
       setActiveChart(null);
+      setActiveSpotlightMetric(null);
+      setActiveForkCue(null);
+      setActiveCutscene(null);
       const maxEra = Math.max(0, episode.eras.length - 1);
       setStoryShots(shots.map((s) => normalizeStoryShot(s, maxEra)));
-      beginShotSession('script');
       setScriptIndex(0);
-      setScriptPlaying(true);
+      setEraProgress(0);
+      stageRef.current?.setEraProgress(0);
     },
-    [clearCornerDiceChoreography, episode.eras.length, beginShotSession],
+    [clearCornerDiceChoreography, episode.eras.length],
   );
 
   const handleSelectStageMode = useCallback(
@@ -1447,6 +1460,7 @@ function AppInner() {
         // Only clear/replace previous saved blob once a NEW recording is actively running
         clearSavedRecording();
         setTabHiddenDuringRec(false);
+        setRecHasLiveAudio(recorder.hasLiveAudio());
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
         setCleanRecordMode(true);
@@ -1493,6 +1507,7 @@ function AppInner() {
         console.warn(`[RecordVideo] ${errName}: ${errMessage}`, err);
         setRecordError(`${errName}: ${errMessage}`);
         recorderRef.current = null;
+        setRecHasLiveAudio(false);
         setCleanRecordMode(false);
         setRecordingTarget(null);
         shotSessionRef.current = null;
@@ -1511,10 +1526,11 @@ function AppInner() {
     ],
   );
 
-  // Elapsed timer & tab-visibility throttling check while recording
+  // Elapsed timer, live audio track check & tab-visibility throttling check while recording
   useEffect(() => {
     if (!recordingTarget) {
       setTabHiddenDuringRec(false);
+      setRecHasLiveAudio(false);
       return;
     }
     const onVisChange = () => {
@@ -1526,6 +1542,7 @@ function AppInner() {
     const t = window.setInterval(() => {
       if (recorderRef.current) {
         setRecordingElapsedSec(recorderRef.current.getElapsedSec());
+        setRecHasLiveAudio(recorderRef.current.hasLiveAudio());
       }
     }, 250);
     return () => {
@@ -1847,6 +1864,15 @@ function AppInner() {
             <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
             <span className="font-bold tracking-wider">
               REC {fmt(recordingElapsedSec)} / {fmt(totalSec)}
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold tracking-wide ${
+                recHasLiveAudio
+                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                  : 'border-red-400/70 bg-red-600/30 text-red-200'
+              }`}
+            >
+              {recHasLiveAudio ? 'AUDIO: LIVE' : 'AUDIO: MISSING'}
             </span>
             {tabHiddenDuringRec && (
               <span

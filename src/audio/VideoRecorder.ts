@@ -33,10 +33,12 @@ export interface VideoRecorderMetadata {
   voiceoverFile: string | null;
 }
 
-function pickSupportedVideoFormat(hasAudio: boolean): { mimeType: string; ext: 'webm' } {
-  const candidates = hasAudio
-    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
-    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+function pickSupportedVideoFormat(): { mimeType: string; ext: 'webm' } {
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
 
   if (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function') {
     for (const mimeType of candidates) {
@@ -153,10 +155,12 @@ export class CanvasVideoRecorder {
     }
 
     const constraints: DisplayMediaStreamOptions & { preferCurrentTab?: boolean } = {
-      video: {
-        frameRate: 60,
+      video: true,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
       },
-      audio: true,
       preferCurrentTab: true,
     };
 
@@ -166,8 +170,12 @@ export class CanvasVideoRecorder {
     } catch (firstErr) {
       // Fallback without preferCurrentTab for browsers that reject unknown constraints
       const fallbackConstraints: DisplayMediaStreamOptions = {
-        video: { frameRate: 60 },
-        audio: true,
+        video: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
       };
       try {
         displayStream = await navigator.mediaDevices.getDisplayMedia(fallbackConstraints);
@@ -206,7 +214,6 @@ export class CanvasVideoRecorder {
     const tracks: MediaStreamTrack[] = [...displayStream.getTracks()];
     void _audioStream;
 
-    const hasAudioTracks = tracks.some((t) => t.kind === 'audio');
     const primaryVideoTrack = displayStream.getVideoTracks()[0];
     if (primaryVideoTrack && onStreamEnded) {
       primaryVideoTrack.onended = () => {
@@ -217,7 +224,7 @@ export class CanvasVideoRecorder {
     }
 
     this.combinedStream = new MediaStream(tracks);
-    const picked = pickSupportedVideoFormat(hasAudioTracks);
+    const picked = pickSupportedVideoFormat();
     this.mimeType = picked.mimeType;
     this.ext = picked.ext;
     this.metadata = metadata;
@@ -266,6 +273,12 @@ export class CanvasVideoRecorder {
 
   public getState(): RecordingState {
     return this.mediaRecorder.state;
+  }
+
+  public hasLiveAudio(): boolean {
+    return this.displayStream
+      .getAudioTracks()
+      .some((t) => t.readyState === 'live' && t.enabled);
   }
 
   public getElapsedSec(): number {
