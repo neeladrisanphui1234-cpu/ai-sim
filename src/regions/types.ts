@@ -99,6 +99,21 @@ export interface RegionDecisionMemo {
   highlight: string;
 }
 
+export interface RegionCityNode {
+  id: string;
+  label?: string;
+  xz: [number, number];
+  startEra: number;
+  growthRate: number;
+}
+
+export interface RegionRailCorridor {
+  id: string;
+  label?: string;
+  pointsXZ: [number, number][];
+  startEra: number;
+}
+
 export interface RegionConfig {
   id: string;
   displayName: string;
@@ -109,6 +124,8 @@ export interface RegionConfig {
   eras: RegionEraMetadata[];
   realHistoryBenchmark: RegionRealHistoryBenchmark;
   decisionMemos?: Record<string, RegionDecisionMemo[]>;
+  cityNodes?: RegionCityNode[];
+  railCorridors?: RegionRailCorridor[];
   metricLabels: RegionMetricLabels;
   theme: RegionThemePalette;
   defaultWorldPresetId?: string;

@@ -91,6 +91,18 @@ interface SlabController {
   riverCurve: THREE.CatmullRomCurve3;
   wallGroup: THREE.Group;
   searchlights: THREE.Group[];
+  // Procedural timelapse railways & InstancedMesh city growth
+  railLines: Array<{ line: THREE.Line; totalVerts: number; startEra: number }>;
+  cityMesh: THREE.InstancedMesh | null;
+  citySeeds: Array<{
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    targetH: number;
+    startEra: number;
+    growthRate: number;
+  }>;
   calloutSprite: THREE.Sprite;
   calloutCanvas: HTMLCanvasElement;
   calloutTex: THREE.CanvasTexture;
@@ -644,6 +656,8 @@ export class DioramaStage {
   private stageMode: StageMode = 'map';
   private streetModelId = 'chatgpt';
   private streetEraIndex = 0;
+  private eraProgress = 1;
+  private _cityDummy = new THREE.Object3D();
   private currentModels: ModelLane[];
   private speedMult = 1;
   private lowestStability = 50;
@@ -931,6 +945,12 @@ export class DioramaStage {
     this.currentEraLabel = region.geo.sceneLabels.firstEraFallback;
     this.clearSlabs();
     this.buildSlabs(this.currentModels, this.streetEraIndex);
+  }
+
+  public setEraProgress(progress: number): void {
+    this.eraProgress = Number.isFinite(progress)
+      ? Math.max(0, Math.min(1, progress))
+      : 1;
   }
 
   private buildSlabs(models: ModelLane[], initialEraIndex: number): void {
@@ -1612,6 +1632,71 @@ export class DioramaStage {
     }
     root.add(wallGroup);
 
+    // 12b. Procedural Timelapse Railways (Line + setDrawRange) & InstancedMesh Cities from RegionConfig
+    const railLines: Array<{ line: THREE.Line; totalVerts: number; startEra: number }> = [];
+    const corridors = this.region.railCorridors ?? [];
+    const railColor = model.id === 'real' ? 0xa8a29e : accentHex;
+    const railMat = new THREE.LineBasicMaterial({
+      color: railColor,
+      transparent: true,
+      opacity: model.id === 'real' ? 0.65 : 0.9,
+    });
+    for (const corr of corridors) {
+      if (!corr.pointsXZ || corr.pointsXZ.length < 2) continue;
+      const pts3 = corr.pointsXZ.map(([px, pz]) => new THREE.Vector3(px, 0.235, pz));
+      const curve = new THREE.CatmullRomCurve3(pts3);
+      const sampled = curve.getPoints(36);
+      const geo = new THREE.BufferGeometry().setFromPoints(sampled);
+      geo.setDrawRange(0, sampled.length);
+      const line = new THREE.Line(geo, railMat);
+      root.add(line);
+      railLines.push({ line, totalVerts: sampled.length, startEra: corr.startEra });
+    }
+
+    const citySeeds: Array<{
+      x: number;
+      z: number;
+      w: number;
+      d: number;
+      targetH: number;
+      startEra: number;
+      growthRate: number;
+    }> = [];
+    const nodes = this.region.cityNodes ?? [];
+    nodes.forEach((node, nIdx) => {
+      const [nx, nz] = node.xz;
+      const count = 8;
+      for (let b = 0; b < count; b++) {
+        const angle = (b / count) * Math.PI * 2 + nIdx * 0.65;
+        const radius = 0.08 + ((b * 17 + nIdx * 7) % 10) * 0.018;
+        citySeeds.push({
+          x: nx + Math.cos(angle) * radius,
+          z: nz + Math.sin(angle) * radius,
+          w: 0.042 + ((b + nIdx) % 3) * 0.014,
+          d: 0.042 + ((b * 2 + nIdx) % 3) * 0.012,
+          targetH: 0.08 + ((b * 13 + nIdx * 5) % 9) * 0.024,
+          startEra: node.startEra + (b >= 4 ? 1 : 0),
+          growthRate: node.growthRate,
+        });
+      }
+    });
+
+    let cityMesh: THREE.InstancedMesh | null = null;
+    if (citySeeds.length > 0) {
+      const bGeo = new THREE.BoxGeometry(1, 1, 1);
+      bGeo.translate(0, 0.5, 0);
+      const bMat = new THREE.MeshStandardMaterial({
+        color: model.id === 'real' ? 0x9ca3af : model.id === 'claude' ? 0xe7d3b0 : 0xcbd5e1,
+        roughness: 0.62,
+        metalness: model.id === 'chatgpt' ? 0.35 : 0.16,
+      });
+      cityMesh = new THREE.InstancedMesh(bGeo, bMat, citySeeds.length);
+      cityMesh.castShadow = !this.isSoftwareGl;
+      cityMesh.receiveShadow = true;
+      cityMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      root.add(cityMesh);
+    }
+
     // 13. Floating 3D Callout Pill Sprite
     const calloutCanvas = document.createElement('canvas');
     calloutCanvas.width = 512;
@@ -1757,6 +1842,9 @@ export class DioramaStage {
       riverCurve,
       wallGroup,
       searchlights,
+      railLines,
+      cityMesh,
+      citySeeds,
       calloutSprite,
       calloutCanvas,
       calloutTex,
@@ -2275,6 +2363,36 @@ export class DioramaStage {
       ctrl.searchlights.forEach((sl, idx) => {
         sl.rotation.y = Math.sin(elapsed * 1.25 + idx * 1.7) * 0.65;
       });
+    }
+
+    // 6. Procedural Timelapse Railways (setDrawRange) & InstancedMesh Cities
+    const timelinePos = this.streetEraIndex + this.eraProgress;
+    for (const rl of ctrl.railLines) {
+      const t = THREE.MathUtils.clamp((timelinePos - rl.startEra + 0.15) / 1.15, 0, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const drawCount = Math.max(0, Math.floor(eased * rl.totalVerts));
+      rl.line.geometry.setDrawRange(0, drawCount);
+      rl.line.visible = drawCount >= 2;
+    }
+
+    if (ctrl.cityMesh && ctrl.citySeeds.length > 0) {
+      const infraBoost = 0.65 + ((ctrl.curEcon + ctrl.curInd) / 200) * 1.05;
+      for (let i = 0; i < ctrl.citySeeds.length; i++) {
+        const seed = ctrl.citySeeds[i];
+        const rawT = THREE.MathUtils.clamp((timelinePos - seed.startEra + 0.25) / 1.35, 0, 1);
+        const eased = 1 - Math.pow(1 - rawT, 3);
+        const h = Math.max(0.0001, seed.targetH * eased * seed.growthRate * infraBoost);
+        this._cityDummy.position.set(seed.x, 0.21, seed.z);
+        this._cityDummy.scale.set(
+          eased > 0.02 ? seed.w : 0.0001,
+          h,
+          eased > 0.02 ? seed.d : 0.0001,
+        );
+        this._cityDummy.rotation.set(0, 0, 0);
+        this._cityDummy.updateMatrix();
+        ctrl.cityMesh.setMatrixAt(i, this._cityDummy.matrix);
+      }
+      ctrl.cityMesh.instanceMatrix.needsUpdate = true;
     }
   }
 

@@ -10,6 +10,7 @@ import {
   EpisodeData,
   EraFateVerdict,
   OverlayType,
+  SpotlightMetric,
   StageMode,
   StoryShot,
   WorldConfig,
@@ -32,6 +33,8 @@ import {
 } from './audio/VideoRecorder';
 import { TopBar } from './components/TopBar';
 import { ReasoningMemoOverlay } from './components/ReasoningMemoOverlay';
+import { SpotlightZoomOverlay } from './components/SpotlightZoomOverlay';
+import { HorizonEraClock } from './components/HorizonEraClock';
 import { VIGNETTE_REGISTRY } from './vignettes/types';
 import { RaceSparkline } from './components/RaceSparkline';
 import { BottomStatStrips } from './components/BottomStatStrips';
@@ -119,9 +122,14 @@ function AppInner() {
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [cleanRecordMode, setCleanRecordMode] = useState(false);
   const [showMemo, setShowMemo] = useState(false);
+  const [eraProgress, setEraProgress] = useState(1);
+  const [activeSpotlightMetric, setActiveSpotlightMetric] =
+    useState<SpotlightMetric | null>(null);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
   );
+  const masterAudioRef = useRef<HTMLAudioElement | null>(null);
+  const masterAudioUrlRef = useRef<string | null>(null);
   const [officeTypedChars, setOfficeTypedChars] = useState(0);
   const [fateVerdicts, setFateVerdicts] = useState<Record<number, EraFateVerdict>>({});
   const [rollTriggerKey, setRollTriggerKey] = useState(0);
@@ -656,13 +664,18 @@ function AppInner() {
           era: eraLabel,
           mode: shot.mode,
           focus: activeFocus,
+          speaker: shot.speaker,
           cam: rawShot.cam ?? activeFocus,
           headline: activeHeadline,
+          spotlightMetric: shot.spotlightMetric,
+          textIn: shot.textIn,
+          textOut: shot.textOut,
           sfxCue: resolveSfxCue(shot.mode, hasCrisis),
         });
 
         setEraIndex(safeEra);
-        setScriptCaption(shot.caption ?? null);
+        setActiveSpotlightMetric(shot.spotlightMetric ?? null);
+        setScriptCaption(shot.subtitle ?? shot.caption ?? null);
 
         if (shot.vignette && VIGNETTE_REGISTRY[shot.vignette]) {
           // Future-ready stub: keep active scene cleanly; reasoning_desk optionally toggles memo
@@ -763,32 +776,123 @@ function AppInner() {
   const applyStoryShotRef = useRef(applyStoryShot);
   applyStoryShotRef.current = applyStoryShot;
 
+  // Audio-First Master Clock for Play Story Script (drives shots, subtitles, Spotlight, eraProgress)
   useEffect(() => {
-    if (!scriptPlaying) return;
-    const shot = storyShots[scriptIndex];
-    if (!shot) {
+    if (!scriptPlaying) {
+      setActiveSpotlightMetric(null);
+      setEraProgress(1);
+      stageRef.current?.setEraProgress(1);
+      const audioEl = masterAudioRef.current;
+      if (audioEl && !audioEl.paused) {
+        audioEl.pause();
+      }
+      return;
+    }
+
+    if (storyShots.length === 0) {
       clearCornerDiceChoreography();
       setScriptPlaying(false);
       setScriptCaption(null);
       return;
     }
 
-    applyStoryShotRef.current(shot, scriptIndex);
+    // Build normalized [tStart, tEnd] windows in seconds for every shot
+    const windows: Array<{
+      tStart: number;
+      tEnd: number;
+      textIn: number;
+      textOut: number;
+      shot: StoryShot;
+    }> = [];
+    let cursorSec = 0;
+    for (const s of storyShots) {
+      const start = s.tStart !== undefined ? s.tStart : cursorSec;
+      const durSec = Math.max(0.4, (s.durationMs ?? 4000) / 1000);
+      const end = s.tEnd !== undefined && s.tEnd > start ? s.tEnd : start + durSec;
+      const textIn = s.textIn !== undefined ? s.textIn : start;
+      const textOut = s.textOut !== undefined ? s.textOut : end;
+      windows.push({ tStart: start, tEnd: end, textIn, textOut, shot: s });
+      cursorSec = Math.max(cursorSec, end);
+    }
+    const totalDurationSec = Math.max(0.5, cursorSec);
 
-    const rawMs = shot.durationMs ?? 4000;
-    const waitMs = speed === 2 ? Math.round(rawMs * 0.55) : rawMs;
-    const timer = window.setTimeout(() => {
-      if (scriptIndex < storyShots.length - 1) {
-        setScriptIndex((idx) => idx + 1);
-      } else {
+    const audioEl = masterAudioRef.current;
+    const useAudioClock = Boolean(audioEl && audioEl.src && masterAudioUrlRef.current);
+    if (useAudioClock && audioEl) {
+      audioEl.currentTime = 0;
+      audioEl.playbackRate = speed;
+      audioEl.muted = isMuted;
+      void audioEl.play().catch((err) => {
+        console.warn('[MasterClock] Audio play warning (falling back to rAF clock):', err);
+      });
+    }
+
+    let lastShotIdx = -1;
+    let lastSubtitle: string | null = null;
+    let rafId = 0;
+    let cancelled = false;
+    const virtualStartPerf = performance.now();
+
+    const tick = () => {
+      if (cancelled) return;
+
+      const t =
+        useAudioClock && audioEl && !audioEl.paused && Number.isFinite(audioEl.currentTime)
+          ? audioEl.currentTime
+          : ((performance.now() - virtualStartPerf) / 1000) * speed;
+
+      if (t >= totalDurationSec || (useAudioClock && audioEl?.ended)) {
         clearCornerDiceChoreography();
+        setEraProgress(1);
+        stageRef.current?.setEraProgress(1);
+        setActiveSpotlightMetric(null);
         setScriptPlaying(false);
         setScriptCaption(null);
+        return;
       }
-    }, waitMs);
 
-    return () => clearTimeout(timer);
-  }, [scriptPlaying, scriptIndex, storyShots, speed, clearCornerDiceChoreography]);
+      // Find active shot strictly from master clock time t
+      let activeIdx = 0;
+      for (let i = 0; i < windows.length; i++) {
+        if (t >= windows[i].tStart) activeIdx = i;
+        else break;
+      }
+
+      const activeWin = windows[activeIdx];
+      if (activeIdx !== lastShotIdx) {
+        lastShotIdx = activeIdx;
+        setScriptIndex(activeIdx);
+        applyStoryShotRef.current(activeWin.shot, activeIdx);
+      }
+
+      // Sync subtitle pill strictly inside [textIn, textOut]
+      const rawSub = activeWin.shot.subtitle ?? activeWin.shot.caption ?? null;
+      const nextSub =
+        rawSub && t >= activeWin.textIn && t <= activeWin.textOut ? rawSub : null;
+      if (nextSub !== lastSubtitle) {
+        lastSubtitle = nextSub;
+        setScriptCaption(nextSub);
+      }
+
+      // Compute smooth 0..1 eraProgress across the active shot/era window
+      const span = Math.max(0.1, activeWin.tEnd - activeWin.tStart);
+      const prog = Math.max(0, Math.min(1, (t - activeWin.tStart) / span));
+      setEraProgress(prog);
+      stageRef.current?.setEraProgress(prog);
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      if (audioEl && !audioEl.paused) {
+        audioEl.pause();
+      }
+    };
+  }, [scriptPlaying, storyShots, speed, isMuted, clearCornerDiceChoreography]);
 
   // Auto-export <10 KB timestamped event_log.json when standalone Play Story Script finishes/stops
   useEffect(() => {
@@ -1163,13 +1267,28 @@ function AppInner() {
   }, [clearCornerDiceChoreography, stopVideoRecording]);
 
   const handleSelectVoiceoverFile = useCallback(async (file: File | null) => {
+    if (masterAudioUrlRef.current) {
+      URL.revokeObjectURL(masterAudioUrlRef.current);
+      masterAudioUrlRef.current = null;
+    }
     if (!file) {
+      if (masterAudioRef.current) {
+        masterAudioRef.current.pause();
+        masterAudioRef.current.removeAttribute('src');
+        masterAudioRef.current.load();
+      }
       soundRef.current?.clearVoiceover();
       setVoiceoverFileName(null);
       return;
     }
     try {
       soundRef.current?.unlock();
+      const objUrl = URL.createObjectURL(file);
+      masterAudioUrlRef.current = objUrl;
+      if (masterAudioRef.current) {
+        masterAudioRef.current.src = objUrl;
+        masterAudioRef.current.load();
+      }
       const loadedName = await soundRef.current?.loadVoiceoverFile(file);
       setVoiceoverFileName(loadedName ?? file.name);
     } catch {
@@ -1604,9 +1723,33 @@ function AppInner() {
         </div>
       )}
 
+      {/* Hidden HTML5 Master Audio Clock */}
+      <audio ref={masterAudioRef} preload="auto" className="hidden" />
+
       {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
       <main className={`relative flex-1 min-h-0 w-full ${recordingTarget ? 'cursor-none' : ''}`}>
         <div ref={canvasHostRef} className="absolute inset-0" />
+
+        {/* Horizon Era Half-Clock Dial Arc behind slabs */}
+        {stageMode === 'map' && overlay === 'none' && (
+          <HorizonEraClock
+            eraLabel={currentEraLabel}
+            eraProgress={eraProgress}
+            isTurnZero={isTurnZero}
+          />
+        )}
+
+        {/* GPU-friendly Spotlight Focus Zoom Overlay */}
+        {activeSpotlightMetric && overlay === 'none' && (
+          <SpotlightZoomOverlay
+            metric={activeSpotlightMetric}
+            models={episode.models}
+            eras={episode.eras}
+            eraIndex={eraIndex}
+            isTurnZero={isTurnZero}
+            onClose={() => setActiveSpotlightMetric(null)}
+          />
+        )}
 
         {/* V2 Shared-World Civ Mode Territory & Chokepoint Inspector */}
         {stageMode === 'world' && overlay === 'none' && (

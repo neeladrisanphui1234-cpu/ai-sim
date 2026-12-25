@@ -225,6 +225,14 @@ export type StoryShotMode =
 
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
 
+export type SpotlightMetric =
+  | 'economy'
+  | 'food'
+  | 'industry'
+  | 'stability'
+  | 'literacy'
+  | 'sparkline';
+
 export interface StoryShot {
   eraIndex: number;
   mode: StoryShotMode;
@@ -235,9 +243,28 @@ export interface StoryShot {
   chartType?: DocumentaryChartType;
   vignette?: VignetteId;
   durationMs?: number;
+  tStart?: number;
+  tEnd?: number;
+  textIn?: number;
+  textOut?: number;
+  speaker?: string;
+  subtitle?: string;
+  spotlightMetric?: SpotlightMetric;
   caption?: string;
   headline?: string;
   sub?: string;
+}
+
+function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (k === 'economy' || k === 'econ') return 'economy';
+  if (k === 'food' || k === 'agriculture' || k === 'rice') return 'food';
+  if (k === 'industry' || k === 'ind' || k === 'steel') return 'industry';
+  if (k === 'stability' || k === 'stab') return 'stability';
+  if (k === 'literacy' || k === 'lit' || k === 'education') return 'literacy';
+  if (k === 'sparkline' || k === 'race' || k === 'chart') return 'sparkline';
+  return undefined;
 }
 
 function normalizeShotMode(rawMode: unknown): StoryShotMode {
@@ -453,6 +480,15 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
           : combinedHeadlineSub;
 
   const vignette = normalizeVignetteId(obj.vignette);
+  const numOpt = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Number(v.toFixed(3)) : undefined;
+  const tStart = numOpt(obj.tStart);
+  const tEnd = numOpt(obj.tEnd);
+  const textIn = numOpt(obj.textIn);
+  const textOut = numOpt(obj.textOut);
+  const speaker = typeof obj.speaker === 'string' && obj.speaker.trim() ? obj.speaker.trim() : undefined;
+  const subtitle = typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined;
+  const spotlightMetric = normalizeSpotlightMetric(obj.spotlightMetric);
 
   return {
     eraIndex,
@@ -463,7 +499,17 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(hotspotId ? { hotspotId } : {}),
     ...(chartType ? { chartType } : {}),
     ...(vignette ? { vignette } : {}),
-    durationMs,
+    durationMs:
+      tStart !== undefined && tEnd !== undefined && tEnd > tStart
+        ? Math.max(400, Math.round((tEnd - tStart) * 1000))
+        : durationMs,
+    ...(tStart !== undefined ? { tStart } : {}),
+    ...(tEnd !== undefined ? { tEnd } : {}),
+    ...(textIn !== undefined ? { textIn } : {}),
+    ...(textOut !== undefined ? { textOut } : {}),
+    ...(speaker ? { speaker } : {}),
+    ...(subtitle ? { subtitle } : {}),
+    ...(spotlightMetric ? { spotlightMetric } : {}),
     ...(caption ? { caption } : {}),
     ...(rawHeadline ? { headline: rawHeadline } : {}),
     ...(rawSub ? { sub: rawSub } : {}),

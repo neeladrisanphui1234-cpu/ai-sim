@@ -16,6 +16,61 @@ export const WEST_BENGAL_REGION: RegionConfig = {
   defaultWorldPresetId: 'bengal',
   metricLabels: { ...DEFAULT_METRIC_LABELS },
   decisionMemos: WEST_BENGAL_MEMOS,
+  cityNodes: [
+    { id: 'kolkata', label: 'Kolkata', xz: LANDMARKS.kolkata, startEra: 0, growthRate: 1.0 },
+    { id: 'durgapur', label: 'Durgapur', xz: LANDMARKS.durgapur, startEra: 1, growthRate: 0.9 },
+    { id: 'asansol', label: 'Asansol', xz: LANDMARKS.asansol, startEra: 1, growthRate: 0.78 },
+    { id: 'siliguri', label: 'Siliguri', xz: LANDMARKS.siliguri, startEra: 2, growthRate: 0.82 },
+    { id: 'haldia', label: 'Haldia', xz: LANDMARKS.haldia, startEra: 3, growthRate: 0.85 },
+    { id: 'saltlake', label: 'Sector V', xz: LANDMARKS.saltLake, startEra: 5, growthRate: 1.05 },
+  ],
+  railCorridors: [
+    {
+      id: 'howrah_durgapur_asansol',
+      label: 'Grand Chord Industrial Line',
+      startEra: 0,
+      pointsXZ: [
+        LANDMARKS.kolkata,
+        [-0.08, 1.32],
+        [-0.38, 0.98],
+        LANDMARKS.durgapur,
+        LANDMARKS.asansol,
+      ],
+    },
+    {
+      id: 'kolkata_siliguri',
+      label: 'North Bengal Spine',
+      startEra: 1,
+      pointsXZ: [
+        LANDMARKS.kolkata,
+        [0.42, 0.82],
+        [0.32, -0.15],
+        [0.12, -1.25],
+        LANDMARKS.siliguri,
+      ],
+    },
+    {
+      id: 'kolkata_haldia',
+      label: 'Port Rail Spur',
+      startEra: 2,
+      pointsXZ: [
+        LANDMARKS.kolkata,
+        [0.24, 2.02],
+        LANDMARKS.haldia,
+      ],
+    },
+    {
+      id: 'eastern_feeder',
+      label: 'Delta Feeder Corridor',
+      startEra: 4,
+      pointsXZ: [
+        LANDMARKS.saltLake,
+        [0.68, 1.48],
+        [0.72, 0.65],
+        [0.54, -0.05],
+      ],
+    },
+  ],
   theme: {
     waterColor: 0x0891b2,
     riverBedColor: 0x0b2533,

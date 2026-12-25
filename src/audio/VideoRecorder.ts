@@ -4,11 +4,15 @@ export interface ShotEventLogEntry {
   shotIndex: number;
   tStart: number;
   tEnd: number;
+  textIn?: number;
+  textOut?: number;
   era: string;
   mode: string;
   focus: string;
+  speaker?: string;
   cam: string;
   headline: string;
+  spotlightMetric?: string;
   sfxCue: string;
 }
 
@@ -71,11 +75,15 @@ export function downloadCompactEventLog(payload: EventLogSessionPayload): void {
       shotIndex: s.shotIndex,
       tStart: Number(s.tStart.toFixed(3)),
       tEnd: Number(s.tEnd.toFixed(3)),
+      ...(s.textIn !== undefined ? { textIn: Number(s.textIn.toFixed(3)) } : {}),
+      ...(s.textOut !== undefined ? { textOut: Number(s.textOut.toFixed(3)) } : {}),
       era: s.era.slice(0, 24),
       mode: s.mode.slice(0, 24),
       focus: s.focus.slice(0, 20),
+      ...(s.speaker ? { speaker: s.speaker.slice(0, 24) } : {}),
       cam: s.cam.slice(0, 24),
       headline: s.headline.slice(0, 84),
+      ...(s.spotlightMetric ? { spotlightMetric: s.spotlightMetric.slice(0, 20) } : {}),
       sfxCue: s.sfxCue.slice(0, 40),
     }));
 

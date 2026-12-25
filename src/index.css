@@ -172,3 +172,29 @@
   animation: ghostYearFade 1400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* GPU-friendly Spotlight Focus Zoom entrance */
+@keyframes spotlightPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.spotlight-pop {
+  animation: spotlightPop 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Subtle Horizon Era Clock lock pulse */
+@keyframes eraLockPulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
+.era-lock-pulse {
+  animation: eraLockPulse 680ms ease-in-out infinite;
+}
+
