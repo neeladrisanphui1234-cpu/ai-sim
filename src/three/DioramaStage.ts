@@ -177,21 +177,24 @@ function easeInOutCubic(t: number): number {
 }
 
 function formatCalloutLabel(era: EraEntry): string {
-  if (era.status === 'Crisis') return `CRISIS · STAB ${era.stab}`;
-  if (era.stab < 35) return `UNREST · STAB ${era.stab}`;
-  const lower = `${era.decision} ${era.map} ${era.budget}`.toLowerCase();
-  if (lower.includes('security 50') || lower.includes('50%')) return '50% SECURITY';
-  if (lower.includes('refugees are our new workforce')) return era.decision.toUpperCase();
-  if (lower.includes('salt lake') || lower.includes('rajarhat') || lower.includes('tech'))
-    return 'SALT LAKE IT';
-  if (lower.includes('haldia') || lower.includes('port') || lower.includes('tajpur'))
-    return 'PORT CRANES — HALDIA';
-  if (lower.includes('semiconductor')) return 'SEMICONDUCTOR HUB';
-  if (lower.includes('rice') || lower.includes('irrigation')) return 'WINTER RICE & WELLS';
-  if (era.wall) return 'FORTIFIED BORDER';
-  if (lower.includes('steel') || lower.includes('durgapur')) return 'DURGAPUR STEEL';
-  if (lower.includes('sez') || lower.includes('enclave')) return 'SEZ ENCLAVES';
-  return era.decision.toUpperCase();
+  let raw: string;
+  if (era.status === 'Crisis') raw = `CRISIS · STAB ${era.stab}`;
+  else if (era.stab < 35) raw = `UNREST · STAB ${era.stab}`;
+  else {
+    const lower = `${era.decision} ${era.map} ${era.budget}`.toLowerCase();
+    if (lower.includes('security 50') || lower.includes('50%')) raw = '50% SECURITY';
+    else if (lower.includes('salt lake') || lower.includes('rajarhat') || lower.includes('tech'))
+      raw = 'SALT LAKE IT';
+    else if (lower.includes('haldia') || lower.includes('port') || lower.includes('tajpur'))
+      raw = 'HALDIA PORT';
+    else if (lower.includes('semiconductor')) raw = 'SEMICONDUCTOR HUB';
+    else if (lower.includes('rice') || lower.includes('irrigation')) raw = 'WINTER RICE & WELLS';
+    else if (era.wall) raw = 'FORTIFIED BORDER';
+    else if (lower.includes('steel') || lower.includes('durgapur')) raw = 'DURGAPUR STEEL';
+    else if (lower.includes('sez') || lower.includes('enclave')) raw = 'SEZ ENCLAVES';
+    else raw = era.decision.toUpperCase();
+  }
+  return raw.length > 22 ? `${raw.slice(0, 21).trimEnd()}…` : raw;
 }
 
 function createInfiniteStudioTexture(maxAniso: number): THREE.CanvasTexture {
@@ -677,6 +680,25 @@ export class DioramaStage {
   private spotlightOverride: string | null = null;
   private currentEraLabel = WEST_BENGAL_REGION.geo.sceneLabels.firstEraFallback;
   private userControlling = false;
+  // 3D Horizon Rainbow Arch (anchored behind all slabs in Z depth)
+  private horizonArchGroup: THREE.Group | null = null;
+  private horizonProgressArc: THREE.Mesh | null = null;
+  private horizonProgressMat: THREE.MeshStandardMaterial | null = null;
+  private horizonProgressTotalIndices = 0;
+  private horizonBead: THREE.Mesh | null = null;
+  private horizonBeadMat: THREE.MeshStandardMaterial | null = null;
+  private horizonTickMats: THREE.MeshStandardMaterial[] = [];
+  private horizonYearPlanes: Array<{
+    canvas: HTMLCanvasElement;
+    tex: THREE.CanvasTexture;
+    mat: THREE.MeshBasicMaterial;
+  }> = [];
+  private horizonYearLabelCache = '';
+  // Reusable vectors for zero-allocation callout collision resolver
+  private _calloutProj = new THREE.Vector3();
+  private _calloutEdge = new THREE.Vector3();
+  private _calloutRight = new THREE.Vector3();
+  private _calloutUp = new THREE.Vector3();
   // Hero camera ~30% closer at ~28 degree pitch + cubic transition tracking
   private camPosStart = new THREE.Vector3(0, 7.6, 13.8);
   private camTargetStart = new THREE.Vector3(0.22, 0.25, 0.05);
@@ -767,6 +789,7 @@ export class DioramaStage {
     this.buildAtmosphere();
     this.buildInfiniteTabletop();
     this.buildSlabs(models, initialEraIndex);
+    this.buildHorizonArch();
 
     const initModel = models[0];
     if (initModel) {
@@ -897,6 +920,240 @@ export class DioramaStage {
     this.scene.add(floor);
   }
 
+  private drawHorizonYearPlane(canvas: HTMLCanvasElement, text: string, highlight = false): void {
+    const ctx = canvas.getContext('2d')!;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = highlight ? 'rgba(253, 230, 138, 0.92)' : 'rgba(203, 213, 225, 0.78)';
+    ctx.font = '700 44px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h / 2);
+  }
+
+  private updateHorizonYearLabels(): void {
+    const label = this.currentEraLabel || '';
+    if (label === this.horizonYearLabelCache || this.horizonYearPlanes.length < 3) return;
+    this.horizonYearLabelCache = label;
+
+    const parts = label.split(/[–-]/).map((s) => s.trim()).filter(Boolean);
+    const startStr = parts[0] || label;
+    const endStr = parts[1] || '';
+    const startNum = Number.parseInt(startStr, 10);
+    const endNum = Number.parseInt(endStr, 10);
+    const midStr =
+      Number.isFinite(startNum) && Number.isFinite(endNum)
+        ? String(Math.round((startNum + endNum) / 2))
+        : '';
+
+    const values = [startStr, midStr, endStr];
+    this.horizonYearPlanes.forEach((plane, idx) => {
+      this.drawHorizonYearPlane(plane.canvas, values[idx] ?? '', idx === 2);
+      plane.tex.needsUpdate = true;
+    });
+  }
+
+  private buildHorizonArch(): void {
+    const group = new THREE.Group();
+    const rx = 14.2;
+    const ry = 3.05;
+    // Anchored cleanly to tabletop floor (y = -0.38) behind all 4 slabs so the full rainbow curve & apex fit in frame
+    group.position.set(0, -0.38, -12.6);
+
+    const buildEllipseCurve = (scaleX: number, scaleY: number) => {
+      const pts: THREE.Vector3[] = [];
+      const segs = 96;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const a = Math.PI * (1 - t); // PI (left) -> 0 (right)
+        pts.push(new THREE.Vector3(Math.cos(a) * rx * scaleX, Math.sin(a) * ry * scaleY, 0));
+      }
+      return new THREE.CatmullRomCurve3(pts);
+    };
+
+    // Subtle structural outer arch track (blends naturally into horizon FogExp2)
+    const trackGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 96, 0.13, 10, false);
+    const trackMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.3,
+      roughness: 0.62,
+      metalness: 0.55,
+      fog: true,
+    });
+    group.add(new THREE.Mesh(trackGeo, trackMat));
+
+    // Delicate inner accent rail
+    const innerGeo = new THREE.TubeGeometry(buildEllipseCurve(0.965, 0.91), 96, 0.032, 6, false);
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      emissive: 0x334155,
+      emissiveIntensity: 0.22,
+      roughness: 0.5,
+      metalness: 0.7,
+      transparent: true,
+      opacity: 0.55,
+      fog: true,
+    });
+    group.add(new THREE.Mesh(innerGeo, innerMat));
+
+    // Glowing warm brass/amber progress arc driven smoothly by setDrawRange (0 -> 1 LEFT to RIGHT)
+    const progGeo = new THREE.TubeGeometry(buildEllipseCurve(1, 1), 96, 0.17, 10, false);
+    const progMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.9,
+      roughness: 0.26,
+      metalness: 0.75,
+      fog: true,
+    });
+    const progMesh = new THREE.Mesh(progGeo, progMat);
+    const totalIndices = progGeo.index ? progGeo.index.count : progGeo.attributes.position.count;
+    progGeo.setDrawRange(0, 0);
+    group.add(progMesh);
+
+    // Base plinth caps grounding both ends of the rainbow arch into the studio floor
+    const baseGeo = new THREE.CylinderGeometry(0.42, 0.58, 0.45, 16);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.8,
+      metalness: 0.35,
+      fog: true,
+    });
+    const leftBase = new THREE.Mesh(baseGeo, baseMat);
+    leftBase.position.set(-rx, 0.22, 0);
+    const rightBase = new THREE.Mesh(baseGeo, baseMat);
+    rightBase.position.set(rx, 0.22, 0);
+    group.add(leftBase, rightBase);
+
+    // Sweeping brass indicator bead along the arch
+    const beadGeo = new THREE.SphereGeometry(0.29, 16, 16);
+    const beadMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+      metalness: 0.6,
+      fog: true,
+    });
+    const bead = new THREE.Mesh(beadGeo, beadMat);
+    bead.position.set(-rx, 0, 0);
+    group.add(bead);
+
+    // 17 crisp 3D radial tick bars along the elliptical arch
+    const tickGeo = new THREE.BoxGeometry(0.06, 0.34, 0.08);
+    const majorTickGeo = new THREE.BoxGeometry(0.09, 0.6, 0.1);
+    const tickMats: THREE.MeshStandardMaterial[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const a = Math.PI * (1 - t); // PI (left) -> 0 (right)
+      const isMajor = i % 4 === 0;
+      const px = Math.cos(a) * rx;
+      const py = Math.sin(a) * ry;
+      // Outward normal for ellipse (x/rx^2, y/ry^2)
+      const nx = Math.cos(a) / rx;
+      const ny = Math.sin(a) / ry;
+      const nLen = Math.hypot(nx, ny) || 1;
+      const ux = nx / nLen;
+      const uy = ny / nLen;
+      const off = isMajor ? 0.5 : 0.36;
+
+      const tickMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        emissive: 0x334155,
+        emissiveIntensity: 0.25,
+        roughness: 0.45,
+        metalness: 0.6,
+        fog: true,
+      });
+      const tick = new THREE.Mesh(isMajor ? majorTickGeo : tickGeo, tickMat);
+      tick.position.set(px + ux * off, py + uy * off, 0);
+      tick.rotation.z = Math.atan2(uy, ux) - Math.PI / 2;
+      group.add(tick);
+      tickMats.push(tickMat);
+    }
+
+    // 3 small crisp year label planes (start / mid / end) placed cleanly outside the arch tube
+    const yearPlacements: Array<[number, number, number]> = [
+      [-rx - 1.65, 0.95, 0.2],
+      [0, ry + 1.15, 0.2],
+      [rx + 1.65, 0.95, 0.2],
+    ];
+    this.horizonYearPlanes = yearPlacements.map(([px, py, pz]) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 80;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.95,
+        fog: true,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.85), mat);
+      mesh.position.set(px, py, pz);
+      group.add(mesh);
+      this.disposableTextures.push(tex);
+      return { canvas, tex, mat };
+    });
+
+    this.horizonArchGroup = group;
+    this.horizonProgressArc = progMesh;
+    this.horizonProgressMat = progMat;
+    this.horizonProgressTotalIndices = totalIndices;
+    this.horizonBead = bead;
+    this.horizonBeadMat = beadMat;
+    this.horizonTickMats = tickMats;
+    this.scene.add(group);
+    this.updateHorizonYearLabels();
+  }
+
+  private updateHorizonArch(elapsed: number): void {
+    if (!this.horizonArchGroup || !this.horizonProgressArc || !this.horizonBead) return;
+    // Hide the monumental horizon arch during tight single-slab close-ups
+    const showArch = this.stageMode === 'map' && this.focus === 'all';
+    this.horizonArchGroup.visible = showArch;
+    if (!showArch) return;
+
+    this.horizonArchGroup.position.x = this.heroCamTarget.x;
+    this.updateHorizonYearLabels();
+
+    const clamped = THREE.MathUtils.clamp(this.eraProgress, 0, 1);
+    const isEraLock = clamped >= 0.9;
+    const drawCount = Math.floor((this.horizonProgressTotalIndices * clamped) / 3) * 3;
+    this.horizonProgressArc.geometry.setDrawRange(0, Math.max(0, drawCount));
+
+    const angle = Math.PI * (1 - clamped); // PI (left) -> 0 (right)
+    this.horizonBead.position.set(Math.cos(angle) * 14.2, Math.sin(angle) * 3.05, 0);
+
+    const pulse = isEraLock ? 0.5 + 0.5 * Math.sin(elapsed * 8.0) : 0;
+    if (this.horizonProgressMat) {
+      this.horizonProgressMat.emissiveIntensity = 0.85 + pulse * 0.7;
+    }
+    if (this.horizonBeadMat) {
+      this.horizonBeadMat.emissiveIntensity = 1.25 + pulse * 0.9;
+      const beadScale = isEraLock ? 1.15 + pulse * 0.25 : 1.0;
+      this.horizonBead.scale.setScalar(beadScale);
+    }
+
+    for (let i = 0; i < this.horizonTickMats.length; i++) {
+      const lit = i / 16 <= clamped + 0.005;
+      const mat = this.horizonTickMats[i];
+      if (lit) {
+        mat.color.setHex(0xfde68a);
+        mat.emissive.setHex(0xd97706);
+        mat.emissiveIntensity = 0.65 + pulse * 0.45;
+      } else {
+        mat.color.setHex(0x64748b);
+        mat.emissive.setHex(0x1e293b);
+        mat.emissiveIntensity = 0.2;
+      }
+    }
+  }
+
   private clearSlabs(): void {
     for (const slab of this.slabs) {
       this.scene.remove(slab.root);
@@ -969,8 +1226,8 @@ export class DioramaStage {
     this.disposableTextures.push(shadowTex, ...this.neighborLabelTexes);
 
     const isFour = models.length >= 4;
-    const spacing = isFour ? 5.9 : 6.9;
-    const startX = -((models.length - 1) * spacing) / 2 - (isFour ? 0.35 : 0.15);
+    const spacing = isFour ? 5.85 : 6.9;
+    const startX = -((models.length - 1) * spacing) / 2;
 
     models.forEach((model, idx) => {
       const xPos = startX + idx * spacing;
@@ -994,16 +1251,31 @@ export class DioramaStage {
     this.updateHeroOverviewCamera();
   }
 
-  private heroCamPos = new THREE.Vector3(0, 7.6, 13.8);
-  private heroCamTarget = new THREE.Vector3(0.22, 0.25, 0.05);
+  private heroCamPos = new THREE.Vector3(0, 8.8, 17.5);
+  private heroCamTarget = new THREE.Vector3(0, 0.15, 0.05);
 
-  private updateHeroOverviewCamera(): void {
-    if (this.slabs.length === 0) return;
+  private computeSlabsBodyBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const slab of this.slabs) {
       slab.root.updateMatrixWorld(true);
-      box.expandByObject(slab.root);
+      // Expand only by physical slab geometry (exclude floating calloutSprite so wide labels don't skew center)
+      slab.root.traverse((obj) => {
+        if (obj === slab.calloutSprite) return;
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.visible) return;
+          box.expandByObject(mesh);
+        }
+      });
     }
+    return box;
+  }
+
+  private updateHeroOverviewCamera(): void {
+    if (this.slabs.length === 0) return;
+    const box = this.computeSlabsBodyBox();
+    if (box.isEmpty()) return;
+
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
@@ -1011,25 +1283,56 @@ export class DioramaStage {
 
     const aspect = Math.max(1.2, this.camera.aspect || 16 / 9);
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+    const tanHalfV = Math.tan(vFov / 2);
+    const tanHalfH = tanHalfV * aspect;
 
     const isFour = this.slabs.length >= 4;
-    // Account for front-corner (+z) perspective foreshortening so bottom-right slab never clips
-    const padW = size.x * (isFour ? 1.16 : 1.06);
-    const padH = size.z * (isFour ? 1.32 : 1.18);
-    const distH = (padW / 2) / Math.tan(hFov / 2) + (isFour ? size.z * 0.62 : 0);
-    const distV = (padH / 2) / Math.tan(vFov / 2);
-    const dist = Math.max(13.8, Math.min(42, Math.max(distH, distV)));
+    const elevAngle = THREE.MathUtils.degToRad(isFour ? 32 : 28);
+    // Unit vector from target to camera (straight on in X, elevated in Y/Z)
+    const dirY = Math.sin(elevAngle);
+    const dirZ = Math.cos(elevAngle);
 
-    const elevAngle = THREE.MathUtils.degToRad(isFour ? 33 : 28);
-    const targetX = center.x + (isFour ? 0.15 : 0.05);
-    this.heroCamTarget.set(targetX, 0.2, center.z + (isFour ? 0.22 : 0.1));
+    // Camera basis vectors for forward=(-0,-dirY,-dirZ), right=(1,0,0), up=(0,dirZ,-dirY)
+    const targetX = center.x;
+    const targetY = 0.22;
+    const targetZ = center.z;
+
+    // Fit ALL 8 corners of the combined Box3 inside safe NDC bounds (leaves comfortable margin for edges & HUD)
+    const safeH = isFour ? 0.88 : 0.85;
+    const safeV = isFour ? 0.78 : 0.78;
+    const xs = [box.min.x, box.max.x];
+    const ys = [box.min.y, box.max.y];
+    const zs = [box.min.z, box.max.z];
+
+    let reqDist = 14.0;
+    for (const cx of xs) {
+      for (const cy of ys) {
+        for (const cz of zs) {
+          const rx = cx - targetX;
+          const ry = cy - targetY;
+          const rz = cz - targetZ;
+          // Depth offset along view direction relative to target (positive = closer to camera)
+          const towardsCam = ry * dirY + rz * dirZ;
+          // Vertical offset along camera up vector
+          const upOff = ry * dirZ - rz * dirY;
+          const dH = Math.abs(rx) / (safeH * tanHalfH) + towardsCam;
+          const dV = Math.abs(upOff) / (safeV * tanHalfV) + towardsCam;
+          if (dH > reqDist) reqDist = dH;
+          if (dV > reqDist) reqDist = dV;
+        }
+      }
+    }
+
+    // Small breathing buffer so gentle camera drift never clips either outer slab
+    const dist = Math.max(14.0, Math.min(48, reqDist + (isFour ? 1.15 : 0.6)));
+
+    this.heroCamTarget.set(targetX, targetY, targetZ);
     this.heroCamPos.set(
       targetX,
-      Math.max(7.6, Math.sin(elevAngle) * dist),
-      Math.max(13.8, Math.cos(elevAngle) * dist),
+      targetY + dirY * dist,
+      targetZ + dirZ * dist,
     );
-    this.controls.maxDistance = Math.max(30, dist + 12);
+    this.controls.maxDistance = Math.max(32, dist + 14);
 
     if (this.focus === 'all' || this.focus === 'split') {
       this.camPosCurrent.copy(this.heroCamPos);
@@ -1773,11 +2076,13 @@ export class DioramaStage {
       map: calloutTex,
       transparent: true,
       depthTest: false,
+      depthWrite: false,
+      fog: false,
     });
     const calloutSprite = new THREE.Sprite(calloutMat);
-    calloutSprite.position.set(0.05, 2.35, -0.2);
+    calloutSprite.position.set(0.05, 2.75, -0.2);
     calloutSprite.scale.set(2.35, 0.52, 1);
-    calloutSprite.renderOrder = 10;
+    calloutSprite.renderOrder = 30;
     root.add(calloutSprite);
 
     // 14. Per-Slab Dynamic Weather Rigs & Mood Lighting
@@ -1988,14 +2293,28 @@ export class DioramaStage {
       /cyclone/i.test(era.crisis);
     ctrl.springTimer = 0;
 
+    const prevW = ctrl.calloutCanvas.width;
     const ratio = drawCalloutTexture(
       ctrl.calloutCanvas,
       formatCalloutLabel(era),
       ctrl.accentCss,
       era.status === 'Crisis',
     );
-    ctrl.calloutTex.needsUpdate = true;
-    ctrl.calloutSprite.scale.set(0.45 * ratio, 0.45, 1);
+    if (ctrl.calloutCanvas.width !== prevW) {
+      ctrl.calloutTex.dispose();
+      const freshTex = new THREE.CanvasTexture(ctrl.calloutCanvas);
+      freshTex.colorSpace = THREE.SRGBColorSpace;
+      ctrl.calloutTex = freshTex;
+      (ctrl.calloutSprite.material as THREE.SpriteMaterial).map = freshTex;
+      (ctrl.calloutSprite.material as THREE.SpriteMaterial).needsUpdate = true;
+    } else {
+      ctrl.calloutTex.needsUpdate = true;
+    }
+    const isFour = this.slabs.length >= 4 || this.currentModels.length >= 4;
+    const baseH = isFour ? 0.58 : 0.54;
+    const maxW = isFour ? 4.5 : 5.1;
+    const w = Math.min(maxW, baseH * ratio);
+    ctrl.calloutSprite.scale.set(w, w / Math.max(0.5, ratio), 1);
   }
 
   private getGroundKind(mode: StageMode): GroundSceneKind {
@@ -2185,8 +2504,9 @@ export class DioramaStage {
     ctrl.root.position.y = Number.isFinite(ctrl.hoverLift) ? ctrl.hoverLift : 0;
     ctrl.root.scale.setScalar(Number.isFinite(ctrl.hoverScale) ? ctrl.hoverScale : 1);
 
-    // Subtle floating callout bob
-    ctrl.calloutSprite.position.y = 2.25 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
+    // Subtle floating callout bob (reset x to anchor before screen-space collision pass)
+    ctrl.calloutSprite.position.x = 0.05;
+    ctrl.calloutSprite.position.y = 2.85 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
     (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = activeSpotlight && activeSpotlight !== ctrl.id ? 0.5 : 1.0;
 
     // Leader idle breathing & aura rotation
@@ -2502,6 +2822,9 @@ export class DioramaStage {
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(width, height);
+      if (this.focus === 'all' || this.focus === 'split') {
+        this.updateHeroOverviewCamera();
+      }
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -2688,6 +3011,100 @@ export class DioramaStage {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private resolveCalloutLayout(): void {
+    if (this.stageMode !== 'map' || this.focus === 'split' || this.slabs.length === 0) return;
+    this.camera.updateMatrixWorld();
+    const viewW = Math.max(320, this.container.clientWidth || 1280);
+    const viewH = Math.max(240, this.container.clientHeight || 720);
+    const minGapY = (12 * 2) / viewH; // >= 12px gap in NDC Y
+    const safeX = 0.96; // safe horizontal viewport margin (NDC)
+    const safeTopY = 0.86;
+
+    // Camera right & up vectors for estimating projected sprite half-extents
+    this._calloutRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+    this._calloutUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+
+    const rects: Array<{
+      ctrl: SlabController;
+      cx: number;
+      cy: number;
+      ndcZ: number;
+      halfW: number;
+      halfH: number;
+      origX: number;
+      origY: number;
+    }> = [];
+
+    for (const ctrl of this.slabs) {
+      ctrl.root.updateMatrixWorld(true);
+      ctrl.calloutSprite.getWorldPosition(this._calloutProj);
+      const halfWorldW = (ctrl.calloutSprite.scale.x * ctrl.root.scale.x) / 2;
+      const halfWorldH = (ctrl.calloutSprite.scale.y * ctrl.root.scale.y) / 2;
+
+      // Measure NDC half-width & half-height accurately at sprite depth
+      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutRight, halfWorldW);
+      this._calloutEdge.project(this.camera);
+      const edgeX = this._calloutEdge.x;
+
+      this._calloutEdge.copy(this._calloutProj).addScaledVector(this._calloutUp, halfWorldH);
+      this._calloutEdge.project(this.camera);
+      const edgeY = this._calloutEdge.y;
+
+      this._calloutProj.project(this.camera);
+      if (this._calloutProj.z < -1 || this._calloutProj.z > 1) continue;
+
+      const halfW = Math.abs(edgeX - this._calloutProj.x);
+      const halfH = Math.abs(edgeY - this._calloutProj.y);
+
+      // Clamp horizontally inside safe viewport margin so leftmost/rightmost tags never clip
+      let cx = this._calloutProj.x;
+      if (cx - halfW < -safeX) cx = -safeX + halfW;
+      if (cx + halfW > safeX) cx = safeX - halfW;
+
+      rects.push({
+        ctrl,
+        cx,
+        cy: this._calloutProj.y,
+        ndcZ: this._calloutProj.z,
+        halfW,
+        halfH,
+        origX: this._calloutProj.x,
+        origY: this._calloutProj.y,
+      });
+    }
+
+    // Sort left-to-right and resolve any overlapping pairs by staggering vertically upward (>= 12px gap)
+    rects.sort((a, b) => a.cx - b.cx);
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i];
+        const b = rects[j];
+        const overlapX = a.halfW + b.halfW + (8 * 2) / viewW - Math.abs(a.cx - b.cx);
+        const overlapY = a.halfH + b.halfH + minGapY - Math.abs(a.cy - b.cy);
+        if (overlapX > 0 && overlapY > 0) {
+          // Stagger alternating tags slightly upward so leader position stays intuitive
+          const target = b.cy >= a.cy ? b : a;
+          target.cy += overlapY;
+        }
+      }
+      // Prevent top clipping under header bar
+      if (rects[i].cy + rects[i].halfH > safeTopY) {
+        rects[i].cy = safeTopY - rects[i].halfH;
+      }
+    }
+
+    // Apply only the adjusted screen-space positions back into each slab's local space
+    for (const r of rects) {
+      if (Math.abs(r.cx - r.origX) > 0.0005 || Math.abs(r.cy - r.origY) > 0.0005) {
+        this._calloutProj.set(r.cx, r.cy, r.ndcZ).unproject(this.camera);
+        r.ctrl.root.worldToLocal(this._calloutProj);
+        r.ctrl.calloutSprite.position.x = this._calloutProj.x;
+        r.ctrl.calloutSprite.position.y = this._calloutProj.y;
+      }
+    }
+    void viewW;
+  }
+
   private startLoop(): void {
     const tick = () => {
       if (this.disposed) return;
@@ -2789,6 +3206,8 @@ export class DioramaStage {
             this.controls.update();
           }
 
+          this.updateHorizonArch(elapsed);
+          this.resolveCalloutLayout();
           this.renderScene(delta, elapsed, anyCrisis);
         }
       } catch (err) {
