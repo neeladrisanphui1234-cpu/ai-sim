@@ -114,6 +114,51 @@ export interface RegionRailCorridor {
   startEra: number;
 }
 
+export type RegionBorderEventKind =
+  | 'cutoff_dotted'
+  | 'crossing_flow'
+  | 'river_split'
+  | 'freight_pulse';
+
+export interface RegionBorderEvent {
+  id: string;
+  eraIndex: number;
+  yearLabel: string;
+  kind: RegionBorderEventKind;
+  title: string;
+  summary: string;
+  posXZ?: [number, number];
+}
+
+export interface RegionEventBranch {
+  id: string;
+  eraIndex: number;
+  yearLabel: string;
+  scope: 'external' | 'domestic';
+  realEvent: string;
+  aiOutcomes?: Record<string, string>;
+}
+
+export interface RegionOppositionPoint {
+  opposition: number;
+  undergroundPressure: number;
+  note: string;
+}
+
+export interface RegionFamilyTimeline {
+  start1947: string;
+  byEra: string[];
+  end2026: string;
+}
+
+export interface RegionFamily {
+  id: string;
+  name: string;
+  location: string;
+  focus: string;
+  timelines: Record<string, RegionFamilyTimeline>;
+}
+
 export interface RegionConfig {
   id: string;
   displayName: string;
@@ -126,6 +171,10 @@ export interface RegionConfig {
   decisionMemos?: Record<string, RegionDecisionMemo[]>;
   cityNodes?: RegionCityNode[];
   railCorridors?: RegionRailCorridor[];
+  borderEvents?: RegionBorderEvent[];
+  eventBranches?: RegionEventBranch[];
+  oppositionProfiles?: Record<string, RegionOppositionPoint[]>;
+  families?: RegionFamily[];
   metricLabels: RegionMetricLabels;
   theme: RegionThemePalette;
   defaultWorldPresetId?: string;

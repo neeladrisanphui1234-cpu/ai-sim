@@ -559,6 +559,20 @@ export function TopBar({
 
             <button
               type="button"
+              onClick={() => onToggleOverlay(activeOverlay === 'families' ? 'none' : 'families')}
+              title="3 Recurring Human Families Across All 4 Timelines (F)"
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeOverlay === 'families'
+                  ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
+                  : 'bg-[#141a29] border-slate-700/70 text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-sky-300" />
+              <span className="hidden 2xl:inline">Families</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onToggleOverlay(activeOverlay === 'fateRoll' ? 'none' : 'fateRoll')}
               title="Fate Engine d100 Roll (D)"
               className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${

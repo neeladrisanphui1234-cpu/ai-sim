@@ -179,17 +179,44 @@ export function BottomStatStrips({
               })}
             </div>
 
-            {/* Era Decision Title */}
+            {/* Era Decision Title + Compact Opposition / Underground Pressure Meter */}
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70">
               <p className="text-xs font-semibold text-slate-200 truncate">
                 {era.decision}
               </p>
-              {era.wall && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-300/90 shrink-0">
-                  <ShieldAlert className="w-3 h-3" />
-                  WALL
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(() => {
+                  const oppPoint = !isTurnZero
+                    ? region.oppositionProfiles?.[model.id]?.[eraIndex]
+                    : undefined;
+                  const oppVal = era.opposition ?? oppPoint?.opposition;
+                  const underVal = era.undergroundPressure ?? oppPoint?.undergroundPressure;
+                  if (oppVal === undefined) return null;
+                  return (
+                    <span
+                      title={
+                        oppPoint?.note ??
+                        `Open Opposition: ${oppVal}${underVal !== undefined ? ` · Underground Pressure: ${underVal}` : ''}`
+                      }
+                      className="inline-flex items-center gap-1 text-[9px] font-mono text-slate-300 bg-slate-900/90 border border-slate-700/80 px-1.5 py-0.5 rounded tabular-nums"
+                    >
+                      <span className="text-slate-400">OPP</span>
+                      <span className="font-bold text-amber-200">{oppVal}</span>
+                      {underVal !== undefined && underVal >= 35 && (
+                        <span className="text-rose-400 font-bold" title={`Underground Pressure: ${underVal}`}>
+                          ·U{underVal}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })()}
+                {era.wall && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-300/90 shrink-0">
+                    <ShieldAlert className="w-3 h-3" />
+                    WALL
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         );

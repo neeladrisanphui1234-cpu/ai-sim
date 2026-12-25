@@ -9,6 +9,7 @@ import {
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
+  ForkCueId,
   OverlayType,
   SpotlightMetric,
   StageMode,
@@ -35,6 +36,8 @@ import { TopBar } from './components/TopBar';
 import { ReasoningMemoOverlay } from './components/ReasoningMemoOverlay';
 import { SpotlightZoomOverlay } from './components/SpotlightZoomOverlay';
 import { HorizonEraClock } from './components/HorizonEraClock';
+import { ForkCueOverlay } from './components/ForkCueOverlay';
+import { FamiliesOverlay } from './components/FamiliesOverlay';
 import { VIGNETTE_REGISTRY } from './vignettes/types';
 import { RaceSparkline } from './components/RaceSparkline';
 import { BottomStatStrips } from './components/BottomStatStrips';
@@ -125,6 +128,7 @@ function AppInner() {
   const [eraProgress, setEraProgress] = useState(1);
   const [activeSpotlightMetric, setActiveSpotlightMetric] =
     useState<SpotlightMetric | null>(null);
+  const [activeForkCue, setActiveForkCue] = useState<ForkCueId | null>(null);
   const [ghostTransition, setGhostTransition] = useState<{ key: number; text: string } | null>(
     null,
   );
@@ -675,6 +679,7 @@ function AppInner() {
 
         setEraIndex(safeEra);
         setActiveSpotlightMetric(shot.spotlightMetric ?? null);
+        setActiveForkCue(shot.forkCue ?? null);
         setScriptCaption(shot.subtitle ?? shot.caption ?? null);
 
         if (shot.vignette && VIGNETTE_REGISTRY[shot.vignette]) {
@@ -690,7 +695,11 @@ function AppInner() {
           setFocus('all');
         }
 
-        if (shot.mode === 'dice') {
+        if (shot.mode === 'families') {
+          clearCornerDiceChoreography();
+          setActiveChart(null);
+          setOverlay('families');
+        } else if (shot.mode === 'dice') {
           const effectiveDurMs =
             speedRef.current === 2
               ? Math.round((shot.durationMs ?? 4000) * 0.55)
@@ -1484,6 +1493,9 @@ function AppInner() {
       } else if (key === 'r') {
         e.preventDefault();
         handleToggleOverlay(overlay === 'reportCard' ? 'none' : 'reportCard');
+      } else if (key === 'f') {
+        e.preventDefault();
+        handleToggleOverlay(overlay === 'families' ? 'none' : 'families');
       } else if (key === 'h') {
         e.preventDefault();
         setCleanRecordMode((prev) => !prev);
@@ -1805,6 +1817,14 @@ function AppInner() {
             eraIndex={eraIndex}
             isTurnZero={isTurnZero}
             onClose={() => setActiveSpotlightMetric(null)}
+          />
+        )}
+
+        {/* Non-graphic Tactical Fork Cue Overlay */}
+        {activeForkCue && overlay === 'none' && (
+          <ForkCueOverlay
+            cueId={activeForkCue}
+            onClose={() => setActiveForkCue(null)}
           />
         )}
 
@@ -2302,6 +2322,15 @@ function AppInner() {
               ? Math.round((storyShots[scriptIndex]?.durationMs ?? 6000) * 0.55)
               : (storyShots[scriptIndex]?.durationMs ?? 6000)
           }
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {overlay === 'families' && (
+        <FamiliesOverlay
+          models={episode.models}
+          eras={episode.eras}
+          eraIndex={eraIndex}
           onClose={() => setOverlay('none')}
         />
       )}

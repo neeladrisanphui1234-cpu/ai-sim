@@ -7,6 +7,12 @@ import {
 } from '../three/bengalGeo';
 import { DEFAULT_METRIC_LABELS, RegionConfig } from './types';
 import { WEST_BENGAL_MEMOS } from './westBengalMemos';
+import {
+  WEST_BENGAL_BORDER_EVENTS,
+  WEST_BENGAL_EVENT_BRANCHES,
+  WEST_BENGAL_FAMILIES,
+  WEST_BENGAL_OPPOSITION_PROFILES,
+} from './westBengalExtras';
 
 export const WEST_BENGAL_REGION: RegionConfig = {
   id: 'westBengal',
@@ -16,6 +22,10 @@ export const WEST_BENGAL_REGION: RegionConfig = {
   defaultWorldPresetId: 'bengal',
   metricLabels: { ...DEFAULT_METRIC_LABELS },
   decisionMemos: WEST_BENGAL_MEMOS,
+  borderEvents: WEST_BENGAL_BORDER_EVENTS,
+  eventBranches: WEST_BENGAL_EVENT_BRANCHES,
+  oppositionProfiles: WEST_BENGAL_OPPOSITION_PROFILES,
+  families: WEST_BENGAL_FAMILIES,
   cityNodes: [
     { id: 'kolkata', label: 'Kolkata', xz: LANDMARKS.kolkata, startEra: 0, growthRate: 1.0 },
     { id: 'durgapur', label: 'Durgapur', xz: LANDMARKS.durgapur, startEra: 1, growthRate: 0.9 },

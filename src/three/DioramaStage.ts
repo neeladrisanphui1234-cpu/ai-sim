@@ -103,6 +103,13 @@ interface SlabController {
     startEra: number;
     growthRate: number;
   }>;
+  // Interactive neighbor border event layer (1947 cutoff, 1971 flow, 1996 Farakka, 2000s freight)
+  borderCutoffLine: THREE.Line;
+  borderFlowDots: THREE.Mesh[];
+  riverSplitMat: THREE.MeshBasicMaterial;
+  riverSplitMesh: THREE.Mesh;
+  freightPulseMat: THREE.MeshBasicMaterial;
+  freightPulseMesh: THREE.Mesh;
   calloutSprite: THREE.Sprite;
   calloutCanvas: HTMLCanvasElement;
   calloutTex: THREE.CanvasTexture;
@@ -1697,6 +1704,65 @@ export class DioramaStage {
       root.add(cityMesh);
     }
 
+    // 12c. Interactive Neighbor Border Event Layer (1947 / 1971 / 1996 / 2000s–2026)
+    const cutoffPts = this.region.geo.borderPolylineXZ.map(
+      ([bx, bz]) => new THREE.Vector3(bx, 0.255, bz),
+    );
+    const cutoffGeo = new THREE.BufferGeometry().setFromPoints(cutoffPts);
+    const cutoffMat = new THREE.LineDashedMaterial({
+      color: 0xef4444,
+      dashSize: 0.14,
+      gapSize: 0.1,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const borderCutoffLine = new THREE.Line(cutoffGeo, cutoffMat);
+    borderCutoffLine.computeLineDistances();
+    borderCutoffLine.visible = false;
+    root.add(borderCutoffLine);
+
+    const borderFlowDots: THREE.Mesh[] = [];
+    const flowGeo = new THREE.ConeGeometry(0.055, 0.14, 5);
+    flowGeo.rotateZ(Math.PI / 2);
+    const flowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    for (let f = 0; f < 4; f++) {
+      const arrow = new THREE.Mesh(flowGeo, flowMat);
+      arrow.position.set(1.25 - f * 0.14, 0.29, 1.15 + f * 0.11);
+      arrow.visible = false;
+      root.add(arrow);
+      borderFlowDots.push(arrow);
+    }
+
+    const riverSplitMat = new THREE.MeshBasicMaterial({
+      color: model.id === 'chatgpt' || model.id === 'claude' ? 0x38bdf8 : 0xf59e0b,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    });
+    const riverSplitMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.55, 0.08),
+      riverSplitMat,
+    );
+    riverSplitMesh.rotation.x = -Math.PI / 2;
+    riverSplitMesh.position.set(-0.02, 0.26, -0.51);
+    riverSplitMesh.visible = false;
+    root.add(riverSplitMesh);
+
+    const freightPulseMat = new THREE.MeshBasicMaterial({
+      color: model.id === 'grok' ? 0xef4444 : 0x22c55e,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const freightPulseMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.08, 0.16, 20),
+      freightPulseMat,
+    );
+    freightPulseMesh.rotation.x = -Math.PI / 2;
+    freightPulseMesh.position.set(0.97, 0.27, 1.52);
+    freightPulseMesh.visible = false;
+    root.add(freightPulseMesh);
+
     // 13. Floating 3D Callout Pill Sprite
     const calloutCanvas = document.createElement('canvas');
     calloutCanvas.width = 512;
@@ -1845,6 +1911,12 @@ export class DioramaStage {
       railLines,
       cityMesh,
       citySeeds,
+      borderCutoffLine,
+      borderFlowDots,
+      riverSplitMat,
+      riverSplitMesh,
+      freightPulseMat,
+      freightPulseMesh,
       calloutSprite,
       calloutCanvas,
       calloutTex,
@@ -2393,6 +2465,31 @@ export class DioramaStage {
         ctrl.cityMesh.setMatrixAt(i, this._cityDummy.matrix);
       }
       ctrl.cityMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 7. Interactive Neighbor Border Event Layer (1947 / 1971 / 1996 / 2000s–2026)
+    ctrl.borderCutoffLine.visible = this.streetEraIndex === 0;
+    const showFlow = this.streetEraIndex === 2;
+    ctrl.borderFlowDots.forEach((dot, idx) => {
+      dot.visible = showFlow;
+      if (showFlow) {
+        const cyc = ((elapsed * 0.55 + idx * 0.25) % 1 + 1) % 1;
+        dot.position.x = 1.32 - cyc * 0.58;
+        dot.position.z = 1.12 + idx * 0.14;
+      }
+    });
+    ctrl.riverSplitMesh.visible = this.streetEraIndex === 5;
+    if (ctrl.riverSplitMesh.visible) {
+      const pulse = 0.85 + Math.sin(elapsed * 3.8) * 0.25;
+      ctrl.riverSplitMesh.scale.set(pulse, 1 + Math.sin(elapsed * 3.8) * 0.35, 1);
+      ctrl.riverSplitMat.opacity = 0.55 + Math.sin(elapsed * 3.8) * 0.3;
+    }
+    ctrl.freightPulseMesh.visible = this.streetEraIndex >= 6;
+    if (ctrl.freightPulseMesh.visible) {
+      const s = 0.8 + ((elapsed * 0.85) % 1) * 1.15;
+      ctrl.freightPulseMesh.scale.setScalar(s);
+      ctrl.freightPulseMat.opacity = Math.max(0.15, 0.9 - ((elapsed * 0.85) % 1) * 0.75);
+      ctrl.freightPulseMat.color.setHex(ctrl.tgtWall > 0.5 ? 0xef4444 : 0x22c55e);
     }
   }
 

@@ -46,6 +46,8 @@ export interface EraEntry {
   status: EraStatus | string;
   wall: boolean;
   fateRoll?: number;
+  opposition?: number;
+  undergroundPressure?: number;
 }
 
 export interface ModelVerdict {
@@ -221,9 +223,30 @@ export type StoryShotMode =
   | 'chart'
   | 'reportCard'
   | 'coldOpen'
-  | 'rawQuote';
+  | 'rawQuote'
+  | 'families';
 
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
+
+export type ForkCueId =
+  | 'freight_equalization'
+  | 'jyoti_basu_1996'
+  | 'singur_tata_2008'
+  | 'jangalmahal_rail_2010';
+
+export function normalizeForkCueId(raw: unknown): ForkCueId | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const k = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    k === 'freight_equalization' ||
+    k === 'jyoti_basu_1996' ||
+    k === 'singur_tata_2008' ||
+    k === 'jangalmahal_rail_2010'
+  ) {
+    return k;
+  }
+  return undefined;
+}
 
 export type SpotlightMetric =
   | 'economy'
@@ -242,6 +265,7 @@ export interface StoryShot {
   hotspotId?: string;
   chartType?: DocumentaryChartType;
   vignette?: VignetteId;
+  forkCue?: ForkCueId;
   durationMs?: number;
   tStart?: number;
   tEnd?: number;
@@ -332,6 +356,10 @@ function normalizeShotMode(rawMode: unknown): StoryShotMode {
     case 'quote':
     case 'quotes':
       return 'rawQuote';
+    case 'families':
+    case 'family':
+    case 'people':
+      return 'families';
     default:
       return 'map';
   }
@@ -489,6 +517,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
   const speaker = typeof obj.speaker === 'string' && obj.speaker.trim() ? obj.speaker.trim() : undefined;
   const subtitle = typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined;
   const spotlightMetric = normalizeSpotlightMetric(obj.spotlightMetric);
+  const forkCue = normalizeForkCueId(obj.forkCue);
 
   return {
     eraIndex,
@@ -499,6 +528,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(hotspotId ? { hotspotId } : {}),
     ...(chartType ? { chartType } : {}),
     ...(vignette ? { vignette } : {}),
+    ...(forkCue ? { forkCue } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))
@@ -545,7 +575,8 @@ export type OverlayType =
   | 'reportCard'
   | 'loadJson'
   | 'fateRoll'
-  | 'newspaper';
+  | 'newspaper'
+  | 'families';
 
 export const TURN_0_BASELINE = {
   label: '1947',
