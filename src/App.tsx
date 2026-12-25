@@ -184,6 +184,8 @@ function AppInner() {
     blobUrl: string;
   } | null>(null);
   const endStopTimerRef = useRef<number | null>(null);
+  const lastTriggeredShotIdxRef = useRef<number>(-1);
+  const [tabHiddenDuringRec, setTabHiddenDuringRec] = useState(false);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const recordDelayTimerRef = useRef<number | null>(null);
   const recordEraStartIdxRef = useRef<number>(0);
@@ -852,7 +854,7 @@ function AppInner() {
         audioEl.pause();
         audioEl.currentTime = 0;
         audioEl.playbackRate = speed;
-        audioEl.muted = isMuted;
+        audioEl.muted = false;
         void audioEl
           .play()
           .catch((err) => {
@@ -864,7 +866,6 @@ function AppInner() {
       }
     }
 
-    let lastShotIdx = -1;
     let lastSubtitle: string | null = null;
     let lastTextVisible = true;
     let rafId = 0;
@@ -881,6 +882,7 @@ function AppInner() {
 
       if (t >= totalDurationSec || (useAudioClock && audioEl?.ended)) {
         isStartingRef.current = false;
+        lastTriggeredShotIdxRef.current = -1;
         clearCornerDiceChoreography();
         setEraProgress(1);
         stageRef.current?.setEraProgress(1);
@@ -899,8 +901,9 @@ function AppInner() {
       }
 
       const activeWin = windows[activeIdx];
-      if (activeIdx !== lastShotIdx) {
-        lastShotIdx = activeIdx;
+      // Guard strictly once per shotIndex via ref so StrictMode/re-renders never double-load a chart
+      if (activeIdx !== lastTriggeredShotIdxRef.current) {
+        lastTriggeredShotIdxRef.current = activeIdx;
         setScriptIndex(activeIdx);
         applyStoryShotRef.current(activeWin.shot, activeIdx);
       }
@@ -962,9 +965,11 @@ function AppInner() {
     soundRef.current?.unlock();
     soundRef.current?.stopVoiceover();
     isStartingRef.current = false;
+    lastTriggeredShotIdxRef.current = -1;
     if (masterAudioRef.current) {
       masterAudioRef.current.pause();
       masterAudioRef.current.currentTime = 0;
+      masterAudioRef.current.muted = false;
     }
     if (scriptPlaying) {
       clearCornerDiceChoreography();
@@ -1412,10 +1417,12 @@ function AppInner() {
 
       // Cleanly pause & reset single <audio> element before requesting capture
       isStartingRef.current = false;
+      lastTriggeredShotIdxRef.current = -1;
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
         masterAudioRef.current.currentTime = 0;
+        masterAudioRef.current.muted = false;
       }
 
       try {
@@ -1439,6 +1446,7 @@ function AppInner() {
 
         // Only clear/replace previous saved blob once a NEW recording is actively running
         clearSavedRecording();
+        setTabHiddenDuringRec(false);
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
         setCleanRecordMode(true);
@@ -1503,15 +1511,27 @@ function AppInner() {
     ],
   );
 
-  // Elapsed timer while recording
+  // Elapsed timer & tab-visibility throttling check while recording
   useEffect(() => {
-    if (!recordingTarget) return;
+    if (!recordingTarget) {
+      setTabHiddenDuringRec(false);
+      return;
+    }
+    const onVisChange = () => {
+      if (document.hidden) {
+        setTabHiddenDuringRec(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
     const t = window.setInterval(() => {
       if (recorderRef.current) {
         setRecordingElapsedSec(recorderRef.current.getElapsedSec());
       }
     }, 250);
-    return () => clearInterval(t);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      clearInterval(t);
+    };
   }, [recordingTarget]);
 
   // Auto-stop recording when Era or Story Script reaches its natural end (ref-backed 0.5s tail)
@@ -1828,6 +1848,14 @@ function AppInner() {
             <span className="font-bold tracking-wider">
               REC {fmt(recordingElapsedSec)} / {fmt(totalSec)}
             </span>
+            {tabHiddenDuringRec && (
+              <span
+                title="Chrome throttles WebGL when this tab is hidden or minimized"
+                className="rounded-full border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-bold text-amber-200"
+              >
+                Tab Hidden
+              </span>
+            )}
             <button
               type="button"
               onClick={handleStopRecordVideo}
@@ -1876,7 +1904,7 @@ function AppInner() {
         </div>
       )}
 
-      {/* Persistent green Saved Recording card (stays until user clicks Close or starts a NEW recording) */}
+      {/* Persistent green Saved Recording card (stays until user clicks Dismiss or starts a NEW recording) */}
       {savedRecording && (() => {
         const sizeLabel =
           savedRecording.bytes >= 1024 * 1024
@@ -1904,14 +1932,14 @@ function AppInner() {
                 download={savedRecording.filename}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition-colors cursor-pointer"
               >
-                Download Recording (.webm)
+                Download .webm
               </a>
               <button
                 type="button"
                 onClick={clearSavedRecording}
                 className="rounded-lg border border-emerald-400/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer"
               >
-                Close
+                Dismiss
               </button>
             </div>
           </div>
