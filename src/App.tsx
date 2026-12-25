@@ -178,8 +178,12 @@ function AppInner() {
   const stageRef = useRef<DioramaStage | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
   const [recordError, setRecordError] = useState<string | null>(null);
-  const [savedToast, setSavedToast] = useState<string | null>(null);
-  const savedToastTimerRef = useRef<number | null>(null);
+  const [savedRecording, setSavedRecording] = useState<{
+    filename: string;
+    bytes: number;
+    blobUrl: string;
+  } | null>(null);
+  const endStopTimerRef = useRef<number | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const recordDelayTimerRef = useRef<number | null>(null);
   const recordEraStartIdxRef = useRef<number>(0);
@@ -1293,21 +1297,27 @@ function AppInner() {
     [availableWorldPresets],
   );
 
-  const showSavedToast = useCallback((filename: string) => {
-    setSavedToast(`Saved ${filename}`);
-    if (savedToastTimerRef.current !== null) {
-      window.clearTimeout(savedToastTimerRef.current);
-    }
-    savedToastTimerRef.current = window.setTimeout(() => {
-      savedToastTimerRef.current = null;
-      setSavedToast(null);
-    }, 4500);
+  const clearSavedRecording = useCallback(() => {
+    setSavedRecording((prev) => {
+      if (prev?.blobUrl) {
+        try {
+          URL.revokeObjectURL(prev.blobUrl);
+        } catch {
+          // Ignore revoke failure
+        }
+      }
+      return null;
+    });
   }, []);
 
   const stopVideoRecording = useCallback(() => {
     if (recordDelayTimerRef.current !== null) {
       window.clearTimeout(recordDelayTimerRef.current);
       recordDelayTimerRef.current = null;
+    }
+    if (endStopTimerRef.current !== null) {
+      window.clearTimeout(endStopTimerRef.current);
+      endStopTimerRef.current = null;
     }
     setCleanRecordMode(false);
     const rec = recorderRef.current;
@@ -1318,11 +1328,33 @@ function AppInner() {
     setRecordingElapsedSec(0);
     const finalizedShots = finalizeShotSession(false);
     void rec.stopAndDownload(finalizedShots).then((res) => {
-      if (res?.saved) {
-        showSavedToast(res.filename || 'recording.webm');
+      if (res?.saved && res.blobUrl) {
+        setSavedRecording((prev) => {
+          if (prev?.blobUrl && prev.blobUrl !== res.blobUrl) {
+            try {
+              URL.revokeObjectURL(prev.blobUrl);
+            } catch {
+              // Ignore revoke failure
+            }
+          }
+          return {
+            filename: res.filename || 'recording.webm',
+            bytes: res.bytes,
+            blobUrl: res.blobUrl!,
+          };
+        });
       }
     });
-  }, [finalizeShotSession, showSavedToast]);
+  }, [finalizeShotSession]);
+
+  const scheduleNaturalStop = useCallback(() => {
+    // Do NOT clear chunks or reset recording state early — wait 500ms and stop cleanly once
+    if (!recorderRef.current || endStopTimerRef.current !== null) return;
+    endStopTimerRef.current = window.setTimeout(() => {
+      endStopTimerRef.current = null;
+      stopVideoRecording();
+    }, 500);
+  }, [stopVideoRecording]);
 
   const handleStopRecordVideo = useCallback(() => {
     clearCornerDiceChoreography();
@@ -1368,7 +1400,6 @@ function AppInner() {
   const handleStartRecordVideo = useCallback(
     async (target: RecordModeTarget) => {
       setRecordError(null);
-      setSavedToast(null);
       soundRef.current?.unlock();
       if (target === 'script' && storyShots.length === 0) {
         setRecordError('Error: No Story Script shots are loaded to record.');
@@ -1406,6 +1437,8 @@ function AppInner() {
           throw new Error(`MediaRecorder did not enter recording state (got "${recorder.getState()}").`);
         }
 
+        // Only clear/replace previous saved blob once a NEW recording is actively running
+        clearSavedRecording();
         recorderRef.current = recorder;
         recordPlaybackSeenRef.current = false;
         setCleanRecordMode(true);
@@ -1464,6 +1497,7 @@ function AppInner() {
       storyShots.length,
       stopVideoRecording,
       handleStopRecordVideo,
+      clearSavedRecording,
       beginShotSession,
       enterMovieStep,
     ],
@@ -1480,17 +1514,14 @@ function AppInner() {
     return () => clearInterval(t);
   }, [recordingTarget]);
 
-  // Auto-stop recording when Era or Story Script reaches its natural end (wait 0.5s tail)
+  // Auto-stop recording when Era or Story Script reaches its natural end (ref-backed 0.5s tail)
   useEffect(() => {
     if (!recordingTarget) return;
     if (recordingTarget === 'script') {
       if (scriptPlaying) {
         recordPlaybackSeenRef.current = true;
       } else if (recordPlaybackSeenRef.current) {
-        const tailTimer = window.setTimeout(() => {
-          stopVideoRecording();
-        }, 500);
-        return () => window.clearTimeout(tailTimer);
+        scheduleNaturalStop();
       }
     } else if (recordingTarget === 'era') {
       if (movieMode) {
@@ -1504,19 +1535,16 @@ function AppInner() {
         setMoviePaused(false);
         setOverlay('none');
         setEraIndex(recordEraStartIdxRef.current);
-        const tailTimer = window.setTimeout(() => {
-          stopVideoRecording();
-        }, 500);
-        return () => window.clearTimeout(tailTimer);
+        scheduleNaturalStop();
       }
     }
-  }, [recordingTarget, scriptPlaying, movieMode, eraIndex, stopVideoRecording]);
+  }, [recordingTarget, scriptPlaying, movieMode, eraIndex, scheduleNaturalStop]);
 
-  // Cleanup active recorder & toast timer on unmount
+  // Cleanup active recorder & timers on unmount
   useEffect(() => {
     return () => {
-      if (savedToastTimerRef.current !== null) {
-        window.clearTimeout(savedToastTimerRef.current);
+      if (endStopTimerRef.current !== null) {
+        window.clearTimeout(endStopTimerRef.current);
       }
       if (recorderRef.current) {
         soundRef.current?.stopVoiceover();
@@ -1848,23 +1876,47 @@ function AppInner() {
         </div>
       )}
 
-      {/* Green Saved .webm confirmation toast */}
-      {savedToast && (
-        <div
-          role="status"
-          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-md flex items-center gap-2.5 rounded-xl border border-emerald-500/70 bg-[#0b1f17]/95 backdrop-blur-[2px] px-4 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl"
-        >
-          <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
-          <span className="font-mono truncate">{savedToast}</span>
-          <button
-            type="button"
-            onClick={() => setSavedToast(null)}
-            className="ml-2 rounded px-1.5 py-0.5 text-[10px] border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/20"
+      {/* Persistent green Saved Recording card (stays until user clicks Close or starts a NEW recording) */}
+      {savedRecording && (() => {
+        const sizeLabel =
+          savedRecording.bytes >= 1024 * 1024
+            ? `${(savedRecording.bytes / (1024 * 1024)).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(savedRecording.bytes / 1024))} KB`;
+        return (
+          <div
+            role="status"
+            className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92%] flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/75 bg-[#0b1f17]/96 backdrop-blur-[2px] px-4 py-3 text-xs text-emerald-100 shadow-2xl"
           >
-            OK
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="font-semibold text-emerald-200 truncate">
+                  Recording ready · {sizeLabel}
+                </div>
+                <div className="font-mono text-[10px] text-emerald-300/80 truncate">
+                  {savedRecording.filename}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={savedRecording.blobUrl}
+                download={savedRecording.filename}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 transition-colors cursor-pointer"
+              >
+                Download Recording (.webm)
+              </a>
+              <button
+                type="button"
+                onClick={clearSavedRecording}
+                className="rounded-lg border border-emerald-400/40 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Master Audio Clock Bar (visible when MP3/WAV is loaded; hidden during Clean Record Mode) */}
       <div
@@ -1882,6 +1934,11 @@ function AppInner() {
           controls
           preload="auto"
           className="h-7 flex-1 min-w-0"
+          onEnded={() => {
+            if (recorderRef.current) {
+              scheduleNaturalStop();
+            }
+          }}
           onSeeked={(ev) => {
             const t = ev.currentTarget.currentTime;
             if (!Number.isFinite(t) || storyShots.length === 0) return;

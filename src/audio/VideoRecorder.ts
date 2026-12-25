@@ -258,9 +258,9 @@ export class CanvasVideoRecorder {
 
   public async stopAndDownload(
     shots: ShotEventLogEntry[],
-  ): Promise<{ saved: boolean; filename: string; bytes: number }> {
+  ): Promise<{ saved: boolean; filename: string; bytes: number; blobUrl: string | null }> {
     if (this.stopped) {
-      return { saved: false, filename: '', bytes: 0 };
+      return { saved: false, filename: '', bytes: 0, blobUrl: null };
     }
     this.stopped = true;
 
@@ -307,8 +307,27 @@ export class CanvasVideoRecorder {
         `[VideoRecorder] Finalized ${videoFilename}: state=${recStateBeforeStop}->${this.mediaRecorder.state}, chunks=${this.chunks.length}, bytes=${videoBlob.size}, mime=${outputMime}`,
       );
       let saved = false;
+      let blobUrl: string | null = null;
       if (videoBlob.size > 0) {
-        triggerBlobDownload(videoBlob, videoFilename);
+        // Keep Blob URL alive until the user starts a NEW recording or closes the saved banner
+        blobUrl = URL.createObjectURL(videoBlob);
+        try {
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = videoFilename;
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          window.setTimeout(() => {
+            try {
+              document.body.removeChild(link);
+            } catch {
+              // Ignore already-removed node
+            }
+          }, 1500);
+        } catch (dlErr) {
+          console.warn('[VideoRecorder] Auto-download warning (manual button remains active):', dlErr);
+        }
         saved = true;
       } else {
         console.warn(
@@ -331,10 +350,10 @@ export class CanvasVideoRecorder {
         downloadCompactEventLog(eventLogPayload);
       }, 320);
 
-      return { saved, filename: videoFilename, bytes: videoBlob.size };
+      return { saved, filename: videoFilename, bytes: videoBlob.size, blobUrl };
     } catch (err) {
       console.warn('[VideoRecorder] Export warning:', err);
-      return { saved: false, filename: '', bytes: 0 };
+      return { saved: false, filename: '', bytes: 0, blobUrl: null };
     }
   }
 }
