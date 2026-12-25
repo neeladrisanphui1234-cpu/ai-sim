@@ -2373,8 +2373,10 @@ function AppInner() {
       {overlay === 'loadJson' && (
         <LoadEpisodeModal
           currentEpisode={episode}
+          currentAudioName={voiceoverFileName}
           onLoadEpisode={handleLoadEpisode}
           onLoadStoryScript={handleLoadStoryScript}
+          onLoadAudioFile={handleSelectVoiceoverFile}
           onClose={() => setOverlay('none')}
         />
       )}
