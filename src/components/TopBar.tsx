@@ -130,7 +130,7 @@ export function TopBar({
   worldStyleMode,
   isMuted,
   sfxEnabled,
-  sfxGain = 0.18,
+  sfxGain = 0.38,
   cleanRecordMode,
   isRecordingVideo,
   recordingTarget,
@@ -738,7 +738,7 @@ export function TopBar({
                     <input
                       type="range"
                       min={0}
-                      max={0.4}
+                      max={0.65}
                       step={0.01}
                       value={sfxGain}
                       disabled={!sfxEnabled}

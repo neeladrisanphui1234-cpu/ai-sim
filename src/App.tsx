@@ -52,7 +52,6 @@ import {
   connectMasterAudioElement,
   getMixedRecordingAudioStream,
   playMapArrowLaunch,
-  playMapCrisisPing,
   playUiSfx,
   resumeUiAudioContext,
   setUiSfxGain,
@@ -933,8 +932,11 @@ function AppInner() {
         stageRef.current?.setLineupScoreOverrides(nextShotScores);
         if (sfxReady) {
           if (shot.yearDial) {
+            playUiSfx('riser');
             playUiSfx('dial_wipe');
             playUiSfx('wash');
+          } else if (shot.paperCard?.variant === 'report_card') {
+            playUiSfx('riser');
           } else if (shot.deskIntro?.enabled) {
             playUiSfx('wash');
           } else if (
@@ -944,6 +946,12 @@ function AppInner() {
             !shot.cutawayPlate
           ) {
             playUiSfx('calendar_flip');
+          }
+          if (shot.clash) {
+            playUiSfx('radar_lock');
+          }
+          if (shot.regionStates && Object.keys(shot.regionStates).length > 0) {
+            playUiSfx('sonar_ping');
           }
           if (
             shot.mode === 'offices' ||
@@ -989,7 +997,7 @@ function AppInner() {
             );
             const hasArrow = shot.mapEvent.events.some((ev) => ev.kind === 'arrow_arc');
             const hasPin = shot.mapEvent.events.some((ev) => ev.kind === 'pin_pop');
-            if (hasPing) playMapCrisisPing();
+            if (hasPing) playUiSfx('sonar_ping');
             if (hasArrow) playMapArrowLaunch();
             if (hasPin) playUiSfx('click');
           }

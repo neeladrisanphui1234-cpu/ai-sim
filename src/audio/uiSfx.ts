@@ -16,6 +16,9 @@ export type UiSfxKind =
   | 'wash'
   | 'highlight_sweep'
   | 'stamp'
+  | 'sonar_ping'
+  | 'radar_lock'
+  | 'riser'
   | 'calendar_flip'
   | 'chat_in'
   | 'chat_send'
@@ -28,34 +31,46 @@ export type UiSfxKind =
   | 'paper_rustle'
   | 'distant_boom';
 
-export const DEFAULT_UI_SFX_GAIN = 0.18;
-const MAX_UI_SFX_GAIN = 0.4;
-const MAX_CONCURRENT_VOICES = 5;
+export const DEFAULT_UI_SFX_GAIN = 0.38;
+export const MAX_UI_SFX_GAIN = 0.65;
+const MAX_CONCURRENT_VOICES = 6;
 
 const MIN_INTERVAL_MS: Record<UiSfxKind, number> = {
-  click: 55,
-  swap: 90,
-  push: 120,
-  wash: 260,
-  highlight_sweep: 180,
-  stamp: 140,
-  calendar_flip: 140,
-  chat_in: 120,
-  chat_send: 120,
-  typing_tick: 185,
-  dial_wipe: 220,
-  odometer_tick: 70,
-  roll_tick: 110,
-  key_click: 65,
-  mouse_click: 120,
-  paper_rustle: 160,
-  distant_boom: 380,
+  click: 50,
+  swap: 85,
+  push: 110,
+  wash: 250,
+  highlight_sweep: 165,
+  stamp: 135,
+  sonar_ping: 190,
+  radar_lock: 260,
+  riser: 650,
+  calendar_flip: 135,
+  chat_in: 115,
+  chat_send: 115,
+  typing_tick: 175,
+  dial_wipe: 210,
+  odometer_tick: 65,
+  roll_tick: 105,
+  key_click: 60,
+  mouse_click: 110,
+  paper_rustle: 150,
+  distant_boom: 360,
 };
+
+const CLICK_VARIANTS = [1380, 1540, 1720] as const;
+let clickVariantCursor = 0;
+
+/** Random ±6–12% pitch/filter variation so repeated cues never sound robotic. */
+function vary(base: number, maxPct = 0.095): number {
+  return base * (1 + (Math.random() * 2 - 1) * maxPct);
+}
 
 let sharedCtx: AudioContext | null = null;
 let mediaStreamDest: MediaStreamAudioDestinationNode | null = null;
 let narrationGain: GainNode | null = null;
 let sfxMasterGain: GainNode | null = null;
+let masterLimiter: DynamicsCompressorNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let sfxMuted = false;
 let sfxMasterLevel = DEFAULT_UI_SFX_GAIN;
@@ -103,14 +118,23 @@ function ensureAudioGraph(): {
       sfxMasterGain = sharedCtx.createGain();
       sfxMasterGain.gain.value = sfxMuted ? 0 : sfxMasterLevel;
 
+      // Lightweight limiter before destination + recorder mix so punchy transients never clip narration
+      masterLimiter = sharedCtx.createDynamicsCompressor();
+      masterLimiter.threshold.value = -8;
+      masterLimiter.knee.value = 6;
+      masterLimiter.ratio.value = 10;
+      masterLimiter.attack.value = 0.003;
+      masterLimiter.release.value = 0.14;
+
+      narrationGain.connect(masterLimiter);
+      sfxMasterGain.connect(masterLimiter);
+
       if (typeof sharedCtx.createMediaStreamDestination === 'function') {
         mediaStreamDest = sharedCtx.createMediaStreamDestination();
-        narrationGain.connect(mediaStreamDest);
-        sfxMasterGain.connect(mediaStreamDest);
+        masterLimiter.connect(mediaStreamDest);
       }
 
-      narrationGain.connect(sharedCtx.destination);
-      sfxMasterGain.connect(sharedCtx.destination);
+      masterLimiter.connect(sharedCtx.destination);
 
       noiseBuffer = buildNoiseBuffer(sharedCtx);
     }
@@ -252,37 +276,39 @@ export function playUiSfx(kind: UiSfxKind): void {
   try {
     switch (kind) {
       case 'click': {
-        // 12–25ms crisp micro-click on tab switches, pin pops, corner badges
+        // Crisp tactile mechanical snap (3 subtle pitch variants + random jitter)
+        const baseFreq = CLICK_VARIANTS[clickVariantCursor % CLICK_VARIANTS.length];
+        clickVariantCursor += 1;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(1480, now);
-        osc.frequency.exponentialRampToValueAtTime(460, now + 0.018);
+        osc.frequency.setValueAtTime(vary(baseFreq, 0.08), now);
+        osc.frequency.exponentialRampToValueAtTime(vary(420, 0.08), now + 0.017);
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.32, now + 0.003);
+        g.gain.linearRampToValueAtTime(0.46, now + 0.002);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
         osc.connect(g);
         g.connect(sfxGain);
         acquireVoice(osc, 32);
         osc.start(now);
-        osc.stop(now + 0.024);
+        osc.stop(now + 0.026);
         break;
       }
 
       case 'swap': {
-        // 60–110ms soft filtered flick on office/speaker/era/card swaps
+        // Snappy high-mid card flick/whoosh (office/speaker/era switches)
         if (noiseBuffer) {
           const src = ctx.createBufferSource();
           src.buffer = noiseBuffer;
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.frequency.setValueAtTime(1150, now);
-          bp.frequency.exponentialRampToValueAtTime(520, now + 0.085);
-          bp.Q.value = 1.6;
+          bp.frequency.setValueAtTime(vary(1650, 0.1), now);
+          bp.frequency.exponentialRampToValueAtTime(vary(580, 0.1), now + 0.082);
+          bp.Q.value = 1.75;
           const g = ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.28, now + 0.012);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+          g.gain.linearRampToValueAtTime(0.44, now + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.092);
           src.connect(bp);
           bp.connect(g);
           g.connect(sfxGain);
@@ -293,86 +319,104 @@ export function playUiSfx(kind: UiSfxKind): void {
       }
 
       case 'push': {
-        // 90–140ms damped low-mid slide/thump on card entries
+        // Punchy low-mid thud + short slide (cards popping in)
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(190, now);
-        osc.frequency.exponentialRampToValueAtTime(72, now + 0.115);
+        osc.frequency.setValueAtTime(vary(215, 0.08), now);
+        osc.frequency.exponentialRampToValueAtTime(vary(64, 0.08), now + 0.105);
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.36, now + 0.014);
+        g.gain.linearRampToValueAtTime(0.54, now + 0.004);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
         osc.connect(g);
         g.connect(sfxGain);
         acquireVoice(osc, 135);
         osc.start(now);
         osc.stop(now + 0.13);
+        if (noiseBuffer && activeVoices < MAX_CONCURRENT_VOICES) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(vary(920, 0.1), now);
+          bp.frequency.exponentialRampToValueAtTime(vary(420, 0.1), now + 0.065);
+          bp.Q.value = 1.1;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(0.24, now + 0.003);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.072);
+          src.connect(bp);
+          bp.connect(ng);
+          ng.connect(sfxGain);
+          acquireVoice(src, 80);
+          src.start(now, Math.random() * 0.4, 0.078);
+        }
         break;
       }
 
       case 'wash': {
-        // 220–380ms airy bandpass swell on camera zooms/pans, DeskIntro fade, YearDial wash
+        // Wider dramatic bandpass air swell (camera zooms, YearDial, DeskIntro fade)
         if (noiseBuffer) {
           const src = ctx.createBufferSource();
           src.buffer = noiseBuffer;
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.frequency.setValueAtTime(340, now);
-          bp.frequency.exponentialRampToValueAtTime(980, now + 0.18);
-          bp.frequency.exponentialRampToValueAtTime(420, now + 0.32);
-          bp.Q.value = 0.9;
+          bp.frequency.setValueAtTime(vary(280, 0.09), now);
+          bp.frequency.exponentialRampToValueAtTime(vary(1450, 0.1), now + 0.18);
+          bp.frequency.exponentialRampToValueAtTime(vary(360, 0.09), now + 0.36);
+          bp.Q.value = 0.8;
           const g = ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.24, now + 0.12);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+          g.gain.linearRampToValueAtTime(0.38, now + 0.09);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
           src.connect(bp);
           bp.connect(g);
           g.connect(sfxGain);
-          acquireVoice(src, 355);
-          src.start(now, Math.random() * 0.3, 0.35);
+          acquireVoice(src, 395);
+          src.start(now, Math.random() * 0.25, 0.4);
         }
         break;
       }
 
       case 'highlight_sweep': {
-        // Soft brushed marker swoosh on DeskIntro highlights
+        // Crisp brushed-marker swoosh (DeskIntro highlights)
         if (noiseBuffer) {
           const src = ctx.createBufferSource();
           src.buffer = noiseBuffer;
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.frequency.setValueAtTime(1600, now);
-          bp.frequency.exponentialRampToValueAtTime(2400, now + 0.08);
-          bp.frequency.exponentialRampToValueAtTime(950, now + 0.16);
-          bp.Q.value = 2.0;
+          bp.frequency.setValueAtTime(vary(1750, 0.1), now);
+          bp.frequency.exponentialRampToValueAtTime(vary(2950, 0.1), now + 0.065);
+          bp.frequency.exponentialRampToValueAtTime(vary(1050, 0.1), now + 0.155);
+          bp.Q.value = 2.2;
           const g = ctx.createGain();
           g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.2, now + 0.025);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+          g.gain.linearRampToValueAtTime(0.34, now + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.165);
           src.connect(bp);
           bp.connect(g);
           g.connect(sfxGain);
-          acquireVoice(src, 185);
-          src.start(now, Math.random() * 0.4, 0.18);
+          acquireVoice(src, 180);
+          src.start(now, Math.random() * 0.4, 0.175);
         }
         break;
       }
 
       case 'stamp': {
-        // Short low thud
+        // Heavier cinematic slam + sub-thump (verdicts & BACKFIRE / PHOTO FINISH)
         const osc = ctx.createOscillator();
         const thudGain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(132, now);
-        osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+        osc.frequency.setValueAtTime(vary(146, 0.07), now);
+        osc.frequency.exponentialRampToValueAtTime(vary(36, 0.07), now + 0.145);
         thudGain.gain.setValueAtTime(0.0001, now);
-        thudGain.gain.linearRampToValueAtTime(0.55, now + 0.008);
-        thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+        thudGain.gain.linearRampToValueAtTime(0.76, now + 0.004);
+        thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
         osc.connect(thudGain);
         thudGain.connect(sfxGain);
-        acquireVoice(osc, 160);
+        acquireVoice(osc, 200);
         osc.start(now);
-        osc.stop(now + 0.16);
+        osc.stop(now + 0.2);
 
         // Crisp paper/ink transient
         if (noiseBuffer && activeVoices < MAX_CONCURRENT_VOICES) {
@@ -380,17 +424,98 @@ export function playUiSfx(kind: UiSfxKind): void {
           src.buffer = noiseBuffer;
           const filter = ctx.createBiquadFilter();
           filter.type = 'bandpass';
-          filter.frequency.setValueAtTime(1650, now);
-          filter.Q.value = 1.25;
+          filter.frequency.setValueAtTime(vary(1850, 0.1), now);
+          filter.Q.value = 1.15;
           const slapGain = ctx.createGain();
           slapGain.gain.setValueAtTime(0.0001, now);
-          slapGain.gain.linearRampToValueAtTime(0.36, now + 0.004);
-          slapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+          slapGain.gain.linearRampToValueAtTime(0.52, now + 0.003);
+          slapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.058);
           src.connect(filter);
           filter.connect(slapGain);
           slapGain.connect(sfxGain);
-          acquireVoice(src, 60);
-          src.start(now, Math.random() * 0.4, 0.055);
+          acquireVoice(src, 70);
+          src.start(now, Math.random() * 0.4, 0.065);
+        }
+        break;
+      }
+
+      case 'sonar_ping': {
+        // Clean subtle ping for mapEvent pulse_ring / regionStates flip
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(vary(1040, 0.07), now);
+        osc.frequency.exponentialRampToValueAtTime(vary(680, 0.07), now + 0.26);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.32, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+        osc.connect(g);
+        g.connect(sfxGain);
+        acquireVoice(osc, 340);
+        osc.start(now);
+        osc.stop(now + 0.34);
+        break;
+      }
+
+      case 'radar_lock': {
+        // Quick dual-tone chirp for droneView / clash start
+        const f1 = vary(1220, 0.06);
+        const f2 = vary(1680, 0.06);
+        [
+          { t: 0, freq: f1 },
+          { t: 0.075, freq: f2 },
+        ].forEach(({ t, freq }) => {
+          if (activeVoices >= MAX_CONCURRENT_VOICES) return;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + t);
+          g.gain.setValueAtTime(0.0001, now + t);
+          g.gain.linearRampToValueAtTime(0.34, now + t + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.06);
+          osc.connect(g);
+          g.connect(sfxGain);
+          acquireVoice(osc, 90 + Math.round(t * 1000));
+          osc.start(now + t);
+          osc.stop(now + t + 0.066);
+        });
+        break;
+      }
+
+      case 'riser': {
+        // Short subtle 0.75s tension sweep leading into major YearDial / Report Card reveals
+        if (noiseBuffer) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 1.6;
+          bp.frequency.setValueAtTime(vary(240, 0.08), now);
+          bp.frequency.exponentialRampToValueAtTime(vary(2200, 0.09), now + 0.72);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.34, now + 0.68);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(sfxGain);
+          acquireVoice(src, 800);
+          src.start(now, Math.random() * 0.15, 0.8);
+        }
+        if (activeVoices < MAX_CONCURRENT_VOICES) {
+          const osc = ctx.createOscillator();
+          const og = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(vary(110, 0.06), now);
+          osc.frequency.exponentialRampToValueAtTime(vary(320, 0.06), now + 0.72);
+          og.gain.setValueAtTime(0.0001, now);
+          og.gain.exponentialRampToValueAtTime(0.18, now + 0.66);
+          og.gain.exponentialRampToValueAtTime(0.0001, now + 0.76);
+          osc.connect(og);
+          og.connect(sfxGain);
+          acquireVoice(osc, 780);
+          osc.start(now);
+          osc.stop(now + 0.78);
         }
         break;
       }
@@ -643,34 +768,34 @@ export function playUiSfx(kind: UiSfxKind): void {
         const osc = ctx.createOscillator();
         const thumpGain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(92, now);
-        osc.frequency.exponentialRampToValueAtTime(32, now + 0.34);
+        osc.frequency.setValueAtTime(vary(96, 0.11), now);
+        osc.frequency.exponentialRampToValueAtTime(vary(30, 0.1), now + 0.36);
         thumpGain.gain.setValueAtTime(0.0001, now);
-        thumpGain.gain.linearRampToValueAtTime(0.32, now + 0.018);
-        thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+        thumpGain.gain.linearRampToValueAtTime(0.46, now + 0.008);
+        thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
         osc.connect(thumpGain);
         thumpGain.connect(sfxGain);
-        acquireVoice(osc, 440);
+        acquireVoice(osc, 460);
         osc.start(now);
-        osc.stop(now + 0.44);
+        osc.stop(now + 0.46);
 
         if (noiseBuffer && activeVoices < MAX_CONCURRENT_VOICES) {
           const src = ctx.createBufferSource();
           src.buffer = noiseBuffer;
           const lp = ctx.createBiquadFilter();
           lp.type = 'lowpass';
-          lp.frequency.setValueAtTime(310, now);
-          lp.frequency.exponentialRampToValueAtTime(95, now + 0.48);
-          lp.Q.value = 0.7;
+          lp.frequency.setValueAtTime(vary(330, 0.12), now);
+          lp.frequency.exponentialRampToValueAtTime(vary(88, 0.1), now + 0.5);
+          lp.Q.value = 0.75;
           const rumbleGain = ctx.createGain();
           rumbleGain.gain.setValueAtTime(0.0001, now);
-          rumbleGain.gain.linearRampToValueAtTime(0.22, now + 0.03);
-          rumbleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+          rumbleGain.gain.linearRampToValueAtTime(0.32, now + 0.014);
+          rumbleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.54);
           src.connect(lp);
           lp.connect(rumbleGain);
           rumbleGain.connect(sfxGain);
-          acquireVoice(src, 540);
-          src.start(now, Math.random() * 0.25, 0.54);
+          acquireVoice(src, 560);
+          src.start(now, Math.random() * 0.25, 0.56);
         }
         break;
       }
