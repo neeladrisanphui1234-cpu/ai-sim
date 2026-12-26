@@ -384,16 +384,23 @@ export class OfficesWorld {
         panel.camera.updateProjectionMatrix();
 
         const isActiveSpeaker = hasSpeaker && panel.id === speakerFocus;
+        const pGlide = hasShotClock ? clampedP : (elapsed * 0.08) % 1;
         const zoomOffset = hasShotClock
-          ? (isActiveSpeaker ? -0.32 : hasSpeaker ? -0.05 : -0.14) * shotMono
-          : Math.sin(elapsed * 0.28 + idx * 0.7) * 0.05;
+          ? (isActiveSpeaker ? -0.46 : hasSpeaker ? -0.1 : -0.22) * shotMono
+          : Math.sin(elapsed * 0.32 + idx * 0.7) * 0.1;
         const targetZ = (isActiveSpeaker ? 2.42 : hasSpeaker ? 4.35 : 3.6) + zoomOffset;
         const targetY =
-          (isActiveSpeaker ? 1.36 - 0.06 * easeInOut : hasSpeaker ? 1.56 : 1.44) +
-          Math.cos(elapsed * 0.24 + idx) * 0.015;
-        const targetDim = isActiveSpeaker ? 1.2 : hasSpeaker ? 0.28 : 1.0;
-        const targetLiftY = isActiveSpeaker ? 0.1 : hasSpeaker ? -0.03 : 0;
-        const targetScale = isActiveSpeaker ? 1.07 : hasSpeaker ? 0.94 : 1.0;
+          (isActiveSpeaker ? 1.36 - 0.09 * easeInOut : hasSpeaker ? 1.56 : 1.44) +
+          Math.cos(elapsed * 0.3 + idx) * 0.025;
+        const haloPulse = 0.5 + 0.5 * Math.sin(elapsed * (isActiveSpeaker ? 4.2 : 1.6) + idx);
+        const targetDim = isActiveSpeaker ? 1.18 + haloPulse * 0.14 : hasSpeaker ? 0.28 : 1.0;
+        const targetLiftY = isActiveSpeaker ? 0.1 + Math.sin(elapsed * 1.4) * 0.015 : hasSpeaker ? -0.03 : 0;
+        // Continuous micro-glide scale (1.0 -> 1.07 on active panel)
+        const targetScale = isActiveSpeaker
+          ? 1.0 + 0.07 * pGlide
+          : hasSpeaker
+            ? 0.94
+            : 1.0 + 0.035 * pGlide;
 
         panel.camZ = THREE.MathUtils.damp(panel.camZ, targetZ, 4.2, safeDelta);
         panel.camY = THREE.MathUtils.damp(panel.camY, targetY, 4.2, safeDelta);
@@ -409,20 +416,24 @@ export class OfficesWorld {
         panel.hemiLight.intensity = panel.baseHemiIntensity * panel.dimFactor;
         panel.keyLight.intensity = panel.baseKeyIntensity * panel.dimFactor;
         if (panel.accentLight) {
-          panel.accentLight.intensity = panel.baseAccentIntensity * panel.dimFactor;
+          const monitorPulse = isActiveSpeaker ? 0.85 + 0.35 * Math.sin(elapsed * 3.8 + idx) : 1.0;
+          panel.accentLight.intensity = panel.baseAccentIntensity * panel.dimFactor * monitorPulse;
         }
 
-        // Steady leader pose + gentle aura spin
-        panel.leaderGroup.position.y = 0.58;
-        panel.halo.rotation.z = elapsed * 0.55;
-        panel.halo.rotation.y = elapsed * 0.4;
-        panel.coreMat.emissiveIntensity = (isActiveSpeaker ? 1.7 : 1.2) * panel.dimFactor;
+        // Steady leader pose + lively breathing halo pulse
+        panel.leaderGroup.position.y = 0.58 + (isActiveSpeaker ? Math.sin(elapsed * 2.2) * 0.018 : 0);
+        panel.halo.rotation.z = elapsed * (isActiveSpeaker ? 0.85 : 0.45);
+        panel.halo.rotation.y = elapsed * (isActiveSpeaker ? 0.65 : 0.32);
+        const haloScale = isActiveSpeaker ? 1.0 + haloPulse * 0.08 : 1.0;
+        panel.halo.scale.setScalar(haloScale);
+        panel.coreMat.emissiveIntensity =
+          (isActiveSpeaker ? 1.65 + haloPulse * 0.55 : 1.15) * panel.dimFactor;
 
         const camX =
           (isActiveSpeaker
-            ? 0.12 * Math.sin((easeInOut - 0.5) * Math.PI * 0.7)
-            : 0) +
-          Math.sin(elapsed * 0.34 + idx * 0.9) * (isActiveSpeaker ? 0.04 : 0.025);
+            ? 0.22 * Math.sin((easeInOut - 0.5) * Math.PI * 0.85)
+            : 0.06 * Math.sin((pGlide - 0.5) * Math.PI)) +
+          Math.sin(elapsed * 0.42 + idx * 0.9) * (isActiveSpeaker ? 0.06 : 0.035);
         const camY = panel.camY;
         const camZ = panel.camZ;
         panel.camera.position.set(

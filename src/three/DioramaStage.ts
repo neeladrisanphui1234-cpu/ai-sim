@@ -3743,15 +3743,15 @@ export class DioramaStage {
     }
     const springFactor = easeOutBack(ctrl.springTimer);
 
-    // Single-Faction Isolation: fade non-active AI boards smoothly to opacity 0.03 (show all only in lineup/overview)
+    // Single-Faction Isolation: fade non-active AI boards smoothly to opacity 0.05 (show all only in lineup/overview)
     const isIsolatedOut =
       this.isolatedFactionId !== null && this.isolatedFactionId !== ctrl.id;
-    const targetIsoAlpha = isIsolatedOut ? 0.03 : 1.0;
+    const targetIsoAlpha = isIsolatedOut ? 0.05 : 1.0;
     const prevIsoAlpha =
       typeof ctrl.root.userData.isoAlpha === 'number' ? ctrl.root.userData.isoAlpha : 1.0;
     const nextIsoAlpha =
       delta > 0 ? THREE.MathUtils.damp(prevIsoAlpha, targetIsoAlpha, 8.5, delta) : targetIsoAlpha;
-    if (Math.abs(nextIsoAlpha - prevIsoAlpha) > 0.002 || (isIsolatedOut && nextIsoAlpha > 0.035)) {
+    if (Math.abs(nextIsoAlpha - prevIsoAlpha) > 0.002 || (isIsolatedOut && nextIsoAlpha > 0.055)) {
       ctrl.root.userData.isoAlpha = nextIsoAlpha;
       ctrl.root.traverse((obj) => {
         if (obj === ctrl.calloutSprite) return;
@@ -3788,7 +3788,7 @@ export class DioramaStage {
         ? this.focus
         : null);
     const activeSpotlight = this.spotlightOverride ?? activeSpeaker;
-    const targetDim = isIsolatedOut ? 0.03 : activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
+    const targetDim = isIsolatedOut ? 0.05 : activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
     ctrl.dimFactor = delta > 0 ? THREE.MathUtils.damp(ctrl.dimFactor, targetDim, 5.0, delta) : targetDim;
     const dim = ctrl.dimFactor;
 
@@ -3808,7 +3808,7 @@ export class DioramaStage {
     ctrl.calloutSprite.position.x = 0.05;
     ctrl.calloutSprite.position.y = 2.85 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
     (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = isIsolatedOut
-      ? 0.03
+      ? 0.05
       : activeSpotlight && activeSpotlight !== ctrl.id
         ? 0.5
         : 1.0;

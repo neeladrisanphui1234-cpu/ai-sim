@@ -18,11 +18,16 @@ interface PaperCardOverlayProps {
 export function PaperCardOverlay({
   card,
   eraLabel,
+  shotProgress,
   shotElapsedSec,
   onClose,
 }: PaperCardOverlayProps) {
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 10);
+  const p = clamp01(shotProgress ?? 0);
   const cardT = easeOutCubic(remap(t, 0.0, 0.34));
+  const glideScale = lerp(0.94, 1, cardT) * lerp(1.0, 1.07, p);
+  const glideX = Math.sin(p * Math.PI) * 6;
+  const glideY = lerp(16, 0, cardT) - p * 8;
 
   return (
     <div
@@ -35,7 +40,7 @@ export function PaperCardOverlay({
         className="pointer-events-auto relative w-full max-w-xl rounded-xl border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_24px_64px_rgba(0,0,0,0.72)] overflow-hidden"
         style={{
           opacity: cardT,
-          transform: `translate3d(0, ${lerp(16, 0, cardT).toFixed(2)}px, 0) rotate(${lerp(-1.4, -0.35, cardT).toFixed(3)}deg) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
+          transform: `translate3d(${glideX.toFixed(2)}px, ${glideY.toFixed(2)}px, 0) rotate(${lerp(-1.4, -0.35 + p * 0.25, cardT).toFixed(3)}deg) scale(${glideScale.toFixed(4)})`,
           backgroundImage:
             'repeating-linear-gradient(transparent, transparent 27px, rgba(120, 113, 108, 0.11) 28px)',
         }}

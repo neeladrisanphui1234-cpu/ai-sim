@@ -12,8 +12,9 @@ interface ChatBubbleOverlayProps {
  * typing dots (...), and the AI faction's crisp reply.
  * Strictly driven by shotElapsedSec thresholds (0.0s in -> 0.5s dots -> 1.8s reply).
  */
-export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayProps) {
+export function ChatBubbleOverlay({ chat, shotProgress, shotElapsedSec }: ChatBubbleOverlayProps) {
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 3.0);
+  const p = clamp01(shotProgress ?? 0);
   const replyThreshold =
     chat.replyDelayMs !== undefined
       ? Math.max(0.85, Math.min(2.6, chat.replyDelayMs / 1000))
@@ -27,6 +28,9 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
   const showReply = t >= replyThreshold;
   const replyPopT = easeOutBack(remap(t, replyThreshold, replyThreshold + 0.28));
   const replyAlpha = clamp01(remap(t, replyThreshold, replyThreshold + 0.14));
+  const glideScale = lerp(0.94, 1, cardT) * lerp(1.0, 1.04, p);
+  const glideY = Math.sin(p * Math.PI) * -4;
+  const cursorOn = Math.sin(t * 9.5) > -0.1;
 
   const isLeft = chat.side === 'left';
   const accent = chat.accentColor || '#38bdf8';
@@ -47,7 +51,7 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
           maxWidth: 'min(380px, calc(100vw - 64px))',
           opacity: cardT,
           transformOrigin: isLeft ? 'left bottom' : 'right bottom',
-          transform: `scale(${lerp(0.94, 1, cardT).toFixed(4)})`,
+          transform: `translate3d(0, ${glideY.toFixed(2)}px, 0) scale(${glideScale.toFixed(4)})`,
           boxShadow: `inset 0 1px 0 ${accent}77, 0 24px 64px rgba(0, 0, 0, 0.72)`,
         }}
       >
@@ -139,6 +143,11 @@ export function ChatBubbleOverlay({ chat, shotElapsedSec }: ChatBubbleOverlayPro
                 }}
               >
                 {chat.reply}
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-[2px] h-[0.95em] ml-1 align-[-0.12em] bg-[#0b0f1c]"
+                  style={{ opacity: cursorOn ? 0.85 : 0 }}
+                />
               </div>
             )}
           </div>

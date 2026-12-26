@@ -5,6 +5,7 @@ import {
   BloodlineSpec,
   ChanceRollSpec,
   ChatBubbleSpec,
+  ClashDomain,
   ClashSpec,
   CompactScoreboardSpec,
   CutawayPlateSpec,
@@ -48,6 +49,7 @@ import { BorderClashOverlay } from './BorderClashOverlay';
 import { BloodlineCard } from './BloodlineCard';
 import { RankBadge } from './RankBadge';
 import { AtmosphereTint } from './AtmosphereTint';
+import { NeonMicroGraphics, UtilityIconKind } from './NeonMicroGraphics';
 
 export interface ShotClockSnapshot {
   progress: number;
@@ -85,6 +87,9 @@ interface ShotClockOverlayLayerProps {
   activeHairlineStamp?: HairlineStampSpec | null;
   activeRegionStates?: RegionStatesSpec | null;
   activeClash?: ClashSpec | null;
+  activeClashDomain?: ClashDomain;
+  activeUtilityIcons?: UtilityIconKind[];
+  showGimbalSplit?: boolean;
   activeVerdictCard?: VerdictCardSpec | null;
   activeBloodline?: BloodlineSpec | null;
   activeRankBadge?: RankBadgeSpec | null;
@@ -129,6 +134,9 @@ export function ShotClockOverlayLayer({
   activeHairlineStamp = null,
   activeRegionStates = null,
   activeClash = null,
+  activeClashDomain = 'land',
+  activeUtilityIcons = [],
+  showGimbalSplit = false,
   activeVerdictCard = null,
   activeBloodline = null,
   activeRankBadge = null,
@@ -169,6 +177,19 @@ export function ShotClockOverlayLayer({
           shotProgress={shotProgress}
         />
       )}
+
+      {!overlayPlan.isFullTakeover &&
+        (activeUtilityIcons.length > 0 || showGimbalSplit || (overlayPlan.showClash && Boolean(activeClash))) && (
+          <NeonMicroGraphics
+            key={`neon-${scriptPlaying ? scriptIndex : 'm'}-${activeClashDomain}-${activeUtilityIcons.join(',')}-${showGimbalSplit ? '1' : '0'}`}
+            utilityKinds={activeUtilityIcons}
+            showGimbalSplit={showGimbalSplit}
+            clash={overlayPlan.showClash ? activeClash : null}
+            clashDomain={activeClashDomain}
+            shotProgress={shotProgress}
+            shotElapsedSec={shotElapsedSec}
+          />
+        )}
 
       {overlayPlan.showHairlineStamp && activeHairlineStamp && (
         <HairlineStamp

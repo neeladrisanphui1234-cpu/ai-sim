@@ -113,6 +113,13 @@ function patchEraEntryWithScore(base: EraEntry, rawVal: unknown): EraEntry {
   return base;
 }
 
+const CANONICAL_FACTION_COLORS: Record<string, string> = {
+  chatgpt: '#3b82f6',
+  claude: '#f59e0b',
+  grok: '#ef4444',
+  real: '#94a3b8',
+};
+
 function mergeFactionsIntoModels(
   baseModels: ModelLane[],
   rawFactions: unknown,
@@ -121,6 +128,7 @@ function mergeFactionsIntoModels(
 ): ModelLane[] {
   const cloned = baseModels.map((m) => ({
     ...m,
+    color: CANONICAL_FACTION_COLORS[m.id] ?? m.color,
     eras: m.eras.map((e) => ({ ...e })),
     ...(m.debateLines ? { debateLines: [...m.debateLines] } : {}),
   }));
@@ -164,7 +172,7 @@ function mergeFactionsIntoModels(
         color:
           typeof item.color === 'string' && item.color.trim()
             ? item.color.trim()
-            : '#94a3b8',
+            : CANONICAL_FACTION_COLORS[modelId] ?? '#94a3b8',
         verdict: { summary: '', regret: '', boldest: '' },
         eras: Array.from({ length: Math.max(1, targetEraCount) }, () => ({ ...fallbackEra })),
       };
@@ -179,6 +187,8 @@ function mergeFactionsIntoModels(
     }
     if (typeof item.color === 'string' && item.color.trim()) {
       target.color = item.color.trim();
+    } else if (CANONICAL_FACTION_COLORS[modelId]) {
+      target.color = CANONICAL_FACTION_COLORS[modelId];
     }
 
     const explicitFinal =
@@ -243,11 +253,12 @@ function mergeFactionsIntoModels(
     }
   };
 
+  // STRICT ID-BASED RESOLUTION: NEVER match by array index (prevents Grok <-> ChatGPT swaps)
   if (Array.isArray(rawFactions)) {
-    rawFactions.forEach((raw, idx) => {
+    rawFactions.forEach((raw) => {
       if (!raw || typeof raw !== 'object') return;
       const obj = raw as Record<string, unknown>;
-      const id = canonicalFactionId(obj.id ?? obj.model ?? obj.faction ?? cloned[idx]?.id);
+      const id = canonicalFactionId(obj.id ?? obj.model ?? obj.faction ?? obj.name);
       if (id) applyItem(id, obj);
     });
   } else if (rawFactions && typeof rawFactions === 'object') {

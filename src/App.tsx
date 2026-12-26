@@ -13,6 +13,7 @@ import {
   CutawayPlateSpec,
   DataSlideSpec,
   DeskIntroSpec,
+  ClashDomain,
   ClashSpec,
   HairlineStampSpec,
   RegionStatesSpec,
@@ -44,6 +45,7 @@ import {
   WorldStyleMode,
   YearDialWipeSpec,
   inferClashDomain,
+  resolveShotFactionId,
   normalizeStoryShot,
   computeFinalAverage,
 } from './types/episode';
@@ -96,6 +98,7 @@ import {
   ShotClockOverlayLayer,
   ShotClockSnapshot,
 } from './components/ShotClockOverlayLayer';
+import { UtilityIconKind, detectUtilityIcons } from './components/NeonMicroGraphics';
 import { resolveOverlayPriority } from './utils/overlayPriority';
 
 const MOVIE_STEP_DURATIONS_MS = [3500, 5000, 3000, 4000, 5000] as const;
@@ -187,6 +190,9 @@ function AppInner() {
   const [activeHairlineStamp, setActiveHairlineStamp] = useState<HairlineStampSpec | null>(null);
   const [activeRegionStates, setActiveRegionStates] = useState<RegionStatesSpec | null>(null);
   const [activeClash, setActiveClash] = useState<ClashSpec | null>(null);
+  const [activeClashDomain, setActiveClashDomain] = useState<ClashDomain>('land');
+  const [activeUtilityIcons, setActiveUtilityIcons] = useState<UtilityIconKind[]>([]);
+  const [showGimbalSplit, setShowGimbalSplit] = useState(false);
   const [activeVerdictCard, setActiveVerdictCard] = useState<VerdictCardSpec | null>(null);
   const [activeBloodline, setActiveBloodline] = useState<BloodlineSpec | null>(null);
   const [activeRankBadge, setActiveRankBadge] = useState<RankBadgeSpec | null>(null);
@@ -945,23 +951,30 @@ function AppInner() {
         setActiveShotScores(nextShotScores);
         stageRef.current?.setLineupScoreOverrides(nextShotScores);
 
-        // Single-Faction Isolation (show all 3 side-by-side ONLY on lineup; isolate active AI board otherwise)
-        const rawFactionCandidate =
-          (shot.focus && shot.focus !== 'all' && shot.focus !== 'split' ? shot.focus : null) ??
-          (shot.activeOffice && shot.activeOffice !== 'all' && shot.activeOffice !== 'split'
-            ? shot.activeOffice
-            : null) ??
-          (shot.speaker && shot.speaker.toLowerCase() !== 'narrator'
-            ? shot.speaker.toLowerCase()
-            : null);
-        const matchedFactionId =
-          rawFactionCandidate &&
-          episode.models.some((m) => m.id.toLowerCase() === rawFactionCandidate.toLowerCase())
-            ? episode.models.find((m) => m.id.toLowerCase() === rawFactionCandidate.toLowerCase())!.id
-            : null;
+        // Strict ID-based faction resolution (NEVER by array index; prevents Grok <-> ChatGPT swaps)
+        const matchedFactionId = resolveShotFactionId(shot, episode.models);
         stageRef.current?.setIsolatedFaction(matchedFactionId, shot.mode === 'lineup');
         stageRef.current?.setRegionStates(shot.regionStates ?? null);
         const resolvedClashDomain = inferClashDomain(shot);
+        setActiveClashDomain(resolvedClashDomain);
+        const utilityText = [
+          shot.id ?? '',
+          shot.headline ?? '',
+          shot.caption ?? '',
+          shot.subtitle ?? '',
+          shot.verdictCard?.title ?? '',
+          shot.verdictCard?.action ?? '',
+          shot.clash?.zone ?? '',
+          shot.clash?.label ?? '',
+        ].join(' ');
+        const detectedUtilities = detectUtilityIcons(utilityText);
+        setActiveUtilityIcons(detectedUtilities);
+        setShowGimbalSplit(
+          shot.mode === 'lineup' || Boolean(shot.splitCompare),
+        );
+        if (sfxReady && detectedUtilities.length > 0) {
+          playUiSfx('click');
+        }
         stageRef.current?.setClashBattle(shot.clash ?? null, resolvedClashDomain);
         const shotDurationSec =
           shot.tStart !== undefined && shot.tEnd !== undefined && shot.tEnd > shot.tStart
@@ -1084,21 +1097,10 @@ function AppInner() {
           setInspectedTerritory(null);
         }
 
-        const speakerFocusCandidate =
-          shot.mode === 'offices'
-            ? (
-                shot.activeOffice ??
-                (shot.focus && shot.focus !== 'all' && shot.focus !== 'split'
-                  ? shot.focus
-                  : undefined) ??
-                shot.speaker
-              )?.toLowerCase()
-            : null;
-        if (
-          speakerFocusCandidate &&
-          episode.models.some((m) => m.id === speakerFocusCandidate)
-        ) {
-          setFocus(speakerFocusCandidate);
+        if (shot.mode === 'lineup') {
+          setFocus('all');
+        } else if (matchedFactionId) {
+          setFocus(matchedFactionId);
         } else if (isValidModelFocus(shot.focus)) {
           setFocus(shot.focus);
         } else if (shot.mode === 'map' || shot.mode === 'offices' || shot.focus !== undefined) {
@@ -1248,6 +1250,8 @@ function AppInner() {
       setActiveHairlineStamp(null);
       setActiveRegionStates(null);
       setActiveClash(null);
+      setActiveUtilityIcons([]);
+      setShowGimbalSplit(false);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -1386,6 +1390,8 @@ function AppInner() {
         setActiveHairlineStamp(null);
         setActiveRegionStates(null);
         setActiveClash(null);
+      setActiveUtilityIcons([]);
+      setShowGimbalSplit(false);
         setActiveVerdictCard(null);
         setActiveBloodline(null);
         setActiveRankBadge(null);
@@ -1933,6 +1939,8 @@ function AppInner() {
       setActiveHairlineStamp(null);
       setActiveRegionStates(null);
       setActiveClash(null);
+      setActiveUtilityIcons([]);
+      setShowGimbalSplit(false);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -1981,6 +1989,8 @@ function AppInner() {
       setActiveHairlineStamp(null);
       setActiveRegionStates(null);
       setActiveClash(null);
+      setActiveUtilityIcons([]);
+      setShowGimbalSplit(false);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -3031,7 +3041,9 @@ function AppInner() {
           overlayPlan.showClash ||
           overlayPlan.showBloodline ||
           overlayPlan.showRankBadge ||
-          overlayPlan.showAtmosphere) && (
+          overlayPlan.showAtmosphere ||
+          activeUtilityIcons.length > 0 ||
+          showGimbalSplit) && (
           <ShotClockOverlayLayer
             subscribeClock={subscribeShotClock}
             getClockSnapshot={getShotClockSnapshot}
@@ -3061,6 +3073,9 @@ function AppInner() {
             activeHairlineStamp={activeHairlineStamp}
             activeRegionStates={activeRegionStates}
             activeClash={activeClash}
+            activeClashDomain={activeClashDomain}
+            activeUtilityIcons={activeUtilityIcons}
+            showGimbalSplit={showGimbalSplit}
             activeVerdictCard={activeVerdictCard}
             activeBloodline={activeBloodline}
             activeRankBadge={activeRankBadge}

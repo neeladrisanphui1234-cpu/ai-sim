@@ -737,6 +737,7 @@ export interface StoryShot {
   id?: string;
   eraIndex: number;
   mode: StoryShotMode;
+  faction?: CameraFocus;
   focus?: CameraFocus;
   activeOffice?: CameraFocus;
   cam?: string;
@@ -949,6 +950,44 @@ function normalizeShotFocus(
   return undefined;
 }
 
+export function canonicalFactionId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (k === 'chatgpt' || k === 'gpt' || k === 'openai') return 'chatgpt';
+  if (k === 'claude' || k === 'anthropic') return 'claude';
+  if (k === 'grok' || k === 'xai') return 'grok';
+  if (k === 'real' || k === 'realhistory' || k === 'history' || k === 'benchmark') return 'real';
+  return raw.trim().toLowerCase();
+}
+
+/**
+ * Strictly resolve the active faction id for a shot by matching explicit IDs
+ * (shot.faction || shot.activeOffice || shot.chatBubble?.responder || shot.focus || shot.speaker)
+ * against models[].id — NEVER by array index.
+ */
+export function resolveShotFactionId(
+  shot: Pick<StoryShot, 'faction' | 'activeOffice' | 'focus' | 'speaker' | 'chatBubble'>,
+  models: ReadonlyArray<{ id: string; name?: string }>,
+): string | null {
+  const candidates = [
+    shot.faction,
+    shot.activeOffice,
+    shot.chatBubble?.responder,
+    shot.focus && shot.focus !== 'all' && shot.focus !== 'split' ? shot.focus : undefined,
+    shot.speaker && shot.speaker.toLowerCase() !== 'narrator' ? shot.speaker : undefined,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const canon = canonicalFactionId(raw);
+    if (!canon || canon === 'all' || canon === 'split' || canon === 'narrator') continue;
+    const exact = models.find((m) => canonicalFactionId(m.id) === canon);
+    if (exact) return exact.id;
+    const byName = models.find((m) => m.name && canonicalFactionId(m.name) === canon);
+    if (byName) return byName.id;
+  }
+  return null;
+}
+
 export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot {
   const safeMax = Number.isFinite(maxEraIndex) && maxEraIndex >= 0 ? Math.floor(maxEraIndex) : 0;
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -965,12 +1004,18 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     : 0;
 
   const mode = normalizeShotMode(obj.mode ?? obj.scene ?? obj.type);
+  const rawFaction = obj.faction ?? obj.factionId;
+  const faction =
+    rawFaction !== undefined
+      ? normalizeShotFocus(rawFaction, undefined, mode)
+      : undefined;
   const rawActiveOffice = obj.activeOffice ?? obj.active_office ?? obj.speakerFocus;
   const activeOffice =
     rawActiveOffice !== undefined
       ? normalizeShotFocus(rawActiveOffice, undefined, mode)
       : undefined;
   const focus =
+    faction ??
     normalizeShotFocus(obj.focus ?? obj.model ?? obj.speaker, obj.cam ?? obj.camera, mode) ??
     (mode === 'offices' ? activeOffice : undefined);
 
@@ -1937,6 +1982,7 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(rawShotId ? { id: rawShotId } : {}),
     eraIndex,
     mode,
+    ...(faction ? { faction } : {}),
     ...(focus ? { focus } : {}),
     ...(activeOffice ? { activeOffice } : {}),
     ...(typeof obj.cam === 'string' ? { cam: obj.cam } : {}),
