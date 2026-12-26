@@ -13,6 +13,9 @@ import {
   CutawayPlateSpec,
   DataSlideSpec,
   DeskIntroSpec,
+  ClashSpec,
+  HairlineStampSpec,
+  RegionStatesSpec,
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
@@ -176,6 +179,10 @@ function AppInner() {
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('dark');
   const [showBottomDashboard, setShowBottomDashboard] = useState(false);
   const [activeDeskIntro, setActiveDeskIntro] = useState<DeskIntroSpec | null>(null);
+  const [activeHairlineStamp, setActiveHairlineStamp] = useState<HairlineStampSpec | null>(null);
+  const [activeRegionStates, setActiveRegionStates] = useState<RegionStatesSpec | null>(null);
+  const [activeClash, setActiveClash] = useState<ClashSpec | null>(null);
+  const [showSubtitles, setShowSubtitles] = useState<boolean>(false);
   const [activeYearDial, setActiveYearDial] = useState<YearDialWipeSpec | null>(null);
   const [activePaperCard, setActivePaperCard] = useState<PaperCardSpec | null>(null);
   const [activeChatBubble, setActiveChatBubble] = useState<ChatBubbleSpec | null>(null);
@@ -241,6 +248,10 @@ function AppInner() {
   const chanceLandSfxShotIdxRef = useRef(-1);
   const slamStampSfxShotIdxRef = useRef(-1);
   const deskIntroSfxStepRef = useRef<{ shotIdx: number; stepMask: number }>({
+    shotIdx: -1,
+    stepMask: 0,
+  });
+  const clashBoomStepRef = useRef<{ shotIdx: number; stepMask: number }>({
     shotIdx: -1,
     stepMask: 0,
   });
@@ -887,6 +898,9 @@ function AppInner() {
         setActiveDataSlide(shot.dataSlide ?? null);
         setActiveCallout(shot.callout ?? shot.floatingCallout ?? null);
         setActiveDeskIntro(shot.deskIntro ?? null);
+        setActiveHairlineStamp(shot.hairlineStamp ?? null);
+        setActiveRegionStates(shot.regionStates ?? null);
+        setActiveClash(shot.clash ?? null);
         setActiveYearDial(shot.yearDial ?? null);
         setActivePaperCard(shot.paperCard ?? null);
         setActiveChatBubble(shot.chatBubble ?? null);
@@ -1177,8 +1191,12 @@ function AppInner() {
       setActiveDataSlide(null);
       setActiveCallout(null);
       setActiveDeskIntro(null);
+      setActiveHairlineStamp(null);
+      setActiveRegionStates(null);
+      setActiveClash(null);
       setActiveYearDial(null);
       deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
+      clashBoomStepRef.current = { shotIdx: -1, stepMask: 0 };
       setActivePaperCard(null);
       setActiveChatBubble(null);
       setActiveArcGauge(null);
@@ -1292,6 +1310,7 @@ function AppInner() {
         chanceLandSfxShotIdxRef.current = -1;
         slamStampSfxShotIdxRef.current = -1;
         deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
+        clashBoomStepRef.current = { shotIdx: -1, stepMask: 0 };
         clearCornerDiceChoreography();
         setColdOpenShotMeta(null);
         stageRef.current?.clearColdOpenCamera();
@@ -1306,6 +1325,9 @@ function AppInner() {
         setActiveDataSlide(null);
         setActiveCallout(null);
         setActiveDeskIntro(null);
+        setActiveHairlineStamp(null);
+        setActiveRegionStates(null);
+        setActiveClash(null);
         setActiveYearDial(null);
         setActivePaperCard(null);
         setActiveChatBubble(null);
@@ -1425,6 +1447,28 @@ function AppInner() {
         }
         if (plan?.showOdometer && activeWin.shot.odometer && prog >= 0.06 && prog <= 0.78) {
           playUiSfx('odometer_tick');
+        }
+        if (plan?.showClash && activeWin.shot.clash) {
+          if (clashBoomStepRef.current.shotIdx !== activeIdx) {
+            clashBoomStepRef.current = { shotIdx: activeIdx, stepMask: 0 };
+          }
+          const cb = clashBoomStepRef.current;
+          if (prog >= 0.12 && (cb.stepMask & 1) === 0) {
+            cb.stepMask |= 1;
+            playUiSfx('distant_boom');
+          }
+          if (prog >= 0.34 && (cb.stepMask & 2) === 0) {
+            cb.stepMask |= 2;
+            playUiSfx('distant_boom');
+          }
+          if (prog >= 0.58 && (cb.stepMask & 4) === 0) {
+            cb.stepMask |= 4;
+            playUiSfx('distant_boom');
+          }
+          if (prog >= 0.78 && (cb.stepMask & 8) === 0) {
+            cb.stepMask |= 8;
+            playUiSfx('distant_boom');
+          }
         }
         if (plan?.showDeskIntro && activeWin.shot.deskIntro?.enabled) {
           if (deskIntroSfxStepRef.current.shotIdx !== activeIdx) {
@@ -2544,6 +2588,10 @@ function AppInner() {
     activeOdometer,
     activeSlamStamp,
     activeMapEvent,
+    activeHairlineStamp,
+    activeRegionStates,
+    activeClash,
+    showSubtitlesEnabled: showSubtitles,
   });
   overlayPlanRef.current = overlayPlan;
   const hideSecondaryLowerFrame = overlayPlan.hideSecondaryLowerFrame;
@@ -2651,6 +2699,8 @@ function AppInner() {
           }}
           showBottomDashboard={showBottomDashboard}
           onToggleBottomDashboard={() => setShowBottomDashboard((v) => !v)}
+          showSubtitles={showSubtitles}
+          onToggleSubtitles={() => setShowSubtitles((v) => !v)}
         />
       )}
 
@@ -2881,7 +2931,10 @@ function AppInner() {
           overlayPlan.showChanceRoll ||
           overlayPlan.showSlamStamp ||
           overlayPlan.showDeskIntro ||
-          overlayPlan.showYearDial) && (
+          overlayPlan.showYearDial ||
+          overlayPlan.showHairlineStamp ||
+          overlayPlan.showRegionStates ||
+          overlayPlan.showClash) && (
           <ShotClockOverlayLayer
             subscribeClock={subscribeShotClock}
             getClockSnapshot={getShotClockSnapshot}
@@ -2908,6 +2961,9 @@ function AppInner() {
             activeCutawayPlate={activeCutawayPlate}
             activeHeadlineCard={activeHeadlineCard}
             activeSplitCompare={activeSplitCompare}
+            activeHairlineStamp={activeHairlineStamp}
+            activeRegionStates={activeRegionStates}
+            activeClash={activeClash}
             activeShotScores={activeShotScores}
             onCloseDataSlide={() => setActiveDataSlide(null)}
             onClosePaperCard={() => setActivePaperCard(null)}

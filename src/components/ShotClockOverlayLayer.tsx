@@ -3,17 +3,20 @@ import {
   ArcGaugeSpec,
   ChanceRollSpec,
   ChatBubbleSpec,
+  ClashSpec,
   CompactScoreboardSpec,
   CutawayPlateSpec,
   DataSlideSpec,
   DeskIntroSpec,
   FlipCalendarSpec,
   FloatingCalloutSpec,
+  HairlineStampSpec,
   HeadlineCardSpec,
   MapEventSpec,
   ModelLane,
   OdometerBadgeSpec,
   PaperCardSpec,
+  RegionStatesSpec,
   SlamStampSpec,
   SplitCompareSpec,
   YearDialWipeSpec,
@@ -35,6 +38,9 @@ import { CutawayPlateOverlay } from './CutawayPlateOverlay';
 import { HeadlineCardOverlay } from './HeadlineCardOverlay';
 import { SplitCompareOverlay } from './SplitCompareOverlay';
 import { DeskIntroOverlay } from './DeskIntroOverlay';
+import { HairlineStamp } from './HairlineStamp';
+import { RegionControlLayer } from './RegionControlLayer';
+import { BorderClashOverlay } from './BorderClashOverlay';
 
 export interface ShotClockSnapshot {
   progress: number;
@@ -69,6 +75,9 @@ interface ShotClockOverlayLayerProps {
   activeCutawayPlate: CutawayPlateSpec | null;
   activeHeadlineCard: HeadlineCardSpec | null;
   activeSplitCompare: SplitCompareSpec | null;
+  activeHairlineStamp?: HairlineStampSpec | null;
+  activeRegionStates?: RegionStatesSpec | null;
+  activeClash?: ClashSpec | null;
   activeShotScores?: Record<string, number> | null;
   onCloseDataSlide: () => void;
   onClosePaperCard: () => void;
@@ -105,6 +114,9 @@ export function ShotClockOverlayLayer({
   activeCutawayPlate,
   activeHeadlineCard,
   activeSplitCompare,
+  activeHairlineStamp = null,
+  activeRegionStates = null,
+  activeClash = null,
   activeShotScores = null,
   onCloseDataSlide,
   onClosePaperCard,
@@ -116,6 +128,30 @@ export function ShotClockOverlayLayer({
 
   return (
     <>
+      {overlayPlan.showRegionStates && activeRegionStates && (
+        <RegionControlLayer
+          key={`reg-${scriptPlaying ? scriptIndex : 'm'}-${Object.keys(activeRegionStates).length}`}
+          regionStates={activeRegionStates}
+          models={models}
+          shotProgress={shotProgress}
+        />
+      )}
+
+      {overlayPlan.showClash && activeClash && (
+        <BorderClashOverlay
+          key={`clash-${scriptPlaying ? scriptIndex : 'm'}-${activeClash.zone ?? activeClash.x}`}
+          clash={activeClash}
+          shotProgress={shotProgress}
+        />
+      )}
+
+      {overlayPlan.showHairlineStamp && activeHairlineStamp && (
+        <HairlineStamp
+          key={`hairline-${scriptPlaying ? scriptIndex : 'm'}-${activeHairlineStamp.left}-${activeHairlineStamp.right}`}
+          stamp={activeHairlineStamp}
+          shotProgress={shotProgress}
+        />
+      )}
       {overlayPlan.showCallout && activeCallout && (
         <FloatingCalloutCard
           key={`callout-${scriptPlaying ? scriptIndex : 'm'}-${activeCallout.title}`}

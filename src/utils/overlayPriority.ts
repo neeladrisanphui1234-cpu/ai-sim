@@ -2,6 +2,7 @@ import {
   ArcGaugeSpec,
   ChanceRollSpec,
   ChatBubbleSpec,
+  ClashSpec,
   CompactScoreboardSpec,
   CutawayPlateSpec,
   DataSlideSpec,
@@ -10,12 +11,14 @@ import {
   FlipCalendarSpec,
   FloatingCalloutSpec,
   ForkCueId,
+  HairlineStampSpec,
   HeadlineCardSpec,
   HudMode,
   MapEventSpec,
   OdometerBadgeSpec,
   OverlayType,
   PaperCardSpec,
+  RegionStatesSpec,
   SlamStampSpec,
   SplitCompareSpec,
   SpotlightMetric,
@@ -89,6 +92,10 @@ export interface OverlayPriorityInput {
   activeOdometer: OdometerBadgeSpec | null;
   activeSlamStamp: SlamStampSpec | null;
   activeMapEvent?: MapEventSpec | null;
+  activeHairlineStamp?: HairlineStampSpec | null;
+  activeRegionStates?: RegionStatesSpec | null;
+  activeClash?: ClashSpec | null;
+  showSubtitlesEnabled?: boolean;
 }
 
 export interface OverlayVisibilityPlan {
@@ -119,6 +126,9 @@ export interface OverlayVisibilityPlan {
   showOfficeQuoteBoxes: boolean;
   showSubtitle: boolean;
   showMapEvent: boolean;
+  showHairlineStamp: boolean;
+  showRegionStates: boolean;
+  showClash: boolean;
   hideSecondaryLowerFrame: boolean;
 }
 
@@ -205,6 +215,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   // cutawayPlate & splitCompare coordinate cleanly with narrator subtitles at bottom margin.
   const showSubtitle =
     stageClear &&
+    (input.showSubtitlesEnabled !== false) &&
     Boolean(input.scriptPlaying && input.scriptCaption) &&
     !isFullTakeover &&
     !showOfficeQuoteBoxes &&
@@ -243,6 +254,14 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     !isFocalOverlay &&
     (input.stageMode === 'map' || input.stageMode === 'lineup') &&
     Boolean(input.activeMapEvent && input.activeMapEvent.events.length > 0);
+  const showHairlineStamp =
+    stageClear && !showDeskIntro && !showYearDial && Boolean(input.activeHairlineStamp);
+  const showRegionStates =
+    stageClear &&
+    !isFocalOverlay &&
+    (input.stageMode === 'map' || input.stageMode === 'lineup' || input.stageMode === 'world') &&
+    Boolean(input.activeRegionStates && Object.keys(input.activeRegionStates).length > 0);
+  const showClash = stageClear && !isFocalOverlay && Boolean(input.activeClash);
 
   const isLegacyOverlayTakeover =
     input.overlay === 'families' ||
@@ -290,6 +309,9 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     showOfficeQuoteBoxes,
     showSubtitle,
     showMapEvent,
+    showHairlineStamp,
+    showRegionStates,
+    showClash,
     hideSecondaryLowerFrame,
   };
 }

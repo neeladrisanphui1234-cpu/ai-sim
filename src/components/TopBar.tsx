@@ -102,6 +102,8 @@ interface TopBarProps {
   onToggleLightingPreset?: () => void;
   showBottomDashboard?: boolean;
   onToggleBottomDashboard?: () => void;
+  showSubtitles?: boolean;
+  onToggleSubtitles?: () => void;
 }
 
 export function TopBar({
@@ -158,6 +160,8 @@ export function TopBar({
   onToggleLightingPreset,
   showBottomDashboard = false,
   onToggleBottomDashboard,
+  showSubtitles = false,
+  onToggleSubtitles,
 }: TopBarProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [renderMenuOpen, setRenderMenuOpen] = useState(false);
@@ -745,6 +749,20 @@ export function TopBar({
                       {sfxGain.toFixed(2)}
                     </span>
                   </label>
+                  {onToggleSubtitles && (
+                    <button
+                      type="button"
+                      onClick={onToggleSubtitles}
+                      className={`col-span-2 flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                        showSubtitles
+                          ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                          : 'bg-[#141c2e] border-slate-700/70 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <span>Subtitles</span>
+                      <span className="font-mono text-[10px]">{showSubtitles ? 'ON' : 'OFF'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

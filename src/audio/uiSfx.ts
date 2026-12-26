@@ -25,7 +25,8 @@ export type UiSfxKind =
   | 'roll_tick'
   | 'key_click'
   | 'mouse_click'
-  | 'paper_rustle';
+  | 'paper_rustle'
+  | 'distant_boom';
 
 export const DEFAULT_UI_SFX_GAIN = 0.18;
 const MAX_UI_SFX_GAIN = 0.4;
@@ -48,6 +49,7 @@ const MIN_INTERVAL_MS: Record<UiSfxKind, number> = {
   key_click: 65,
   mouse_click: 120,
   paper_rustle: 160,
+  distant_boom: 380,
 };
 
 let sharedCtx: AudioContext | null = null;
@@ -632,6 +634,43 @@ export function playUiSfx(kind: UiSfxKind): void {
           rustleGain.connect(sfxGain);
           acquireVoice(src, 135);
           src.start(now, Math.random() * 0.4, 0.13);
+        }
+        break;
+      }
+
+      case 'distant_boom': {
+        // Quiet muffled distant artillery thump/boom (low sub pitch drop + lowpass rumble)
+        const osc = ctx.createOscillator();
+        const thumpGain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(92, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.34);
+        thumpGain.gain.setValueAtTime(0.0001, now);
+        thumpGain.gain.linearRampToValueAtTime(0.32, now + 0.018);
+        thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+        osc.connect(thumpGain);
+        thumpGain.connect(sfxGain);
+        acquireVoice(osc, 440);
+        osc.start(now);
+        osc.stop(now + 0.44);
+
+        if (noiseBuffer && activeVoices < MAX_CONCURRENT_VOICES) {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(310, now);
+          lp.frequency.exponentialRampToValueAtTime(95, now + 0.48);
+          lp.Q.value = 0.7;
+          const rumbleGain = ctx.createGain();
+          rumbleGain.gain.setValueAtTime(0.0001, now);
+          rumbleGain.gain.linearRampToValueAtTime(0.22, now + 0.03);
+          rumbleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+          src.connect(lp);
+          lp.connect(rumbleGain);
+          rumbleGain.connect(sfxGain);
+          acquireVoice(src, 540);
+          src.start(now, Math.random() * 0.25, 0.54);
         }
         break;
       }

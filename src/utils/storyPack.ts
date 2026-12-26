@@ -126,8 +126,50 @@ function mergeFactionsIntoModels(
   }));
 
   const applyItem = (modelId: string, item: Record<string, unknown>) => {
-    const target = cloned.find((m) => m.id === modelId);
-    if (!target) return;
+    let target = cloned.find((m) => m.id === modelId);
+    if (!target) {
+      const template = cloned[0] ?? baseModels[0];
+      const fallbackEra: EraEntry = template?.eras[0]
+        ? { ...template.eras[0] }
+        : {
+            decision: '',
+            budget: '',
+            policy: '',
+            crisis: '',
+            quote: '',
+            map: '',
+            econ: baselineOverall ?? 30,
+            food: baselineOverall ?? 30,
+            ind: baselineOverall ?? 30,
+            stab: baselineOverall ?? 30,
+            lit: baselineOverall ?? 30,
+            status: 'Integrated',
+            wall: false,
+          };
+      target = {
+        id: modelId,
+        name:
+          typeof item.name === 'string' && item.name.trim()
+            ? item.name.trim()
+            : modelId.toUpperCase(),
+        archetype:
+          typeof item.archetype === 'string' && item.archetype.trim()
+            ? item.archetype.trim()
+            : typeof item.doctrine === 'string' && item.doctrine.trim()
+              ? item.doctrine.trim()
+              : 'Custom Doctrine',
+        ...(typeof item.doctrine === 'string' && item.doctrine.trim()
+          ? { doctrine: item.doctrine.trim() }
+          : {}),
+        color:
+          typeof item.color === 'string' && item.color.trim()
+            ? item.color.trim()
+            : '#94a3b8',
+        verdict: { summary: '', regret: '', boldest: '' },
+        eras: Array.from({ length: Math.max(1, targetEraCount) }, () => ({ ...fallbackEra })),
+      };
+      cloned.push(target);
+    }
     if (typeof item.name === 'string' && item.name.trim()) target.name = item.name.trim();
     if (typeof item.archetype === 'string' && item.archetype.trim()) {
       target.archetype = item.archetype.trim();
@@ -266,10 +308,38 @@ export function resolveStoryPackFromJson(
     ? getDefaultEpisodeForRegion(targetRegion.id)
     : currentEpisode;
 
-  const customEras =
-    root && Array.isArray(root.eras) && root.eras.every((e) => typeof e === 'string') && root.eras.length > 0
-      ? (root.eras as string[])
-      : baseEpisode.eras;
+  const rawEraList =
+    root && Array.isArray(root.eraLabels) && root.eraLabels.every((e) => typeof e === 'string') && root.eraLabels.length > 0
+      ? (root.eraLabels as string[])
+      : root && Array.isArray(root.eras) && root.eras.every((e) => typeof e === 'string') && root.eras.length > 0
+        ? (root.eras as string[])
+        : null;
+
+  const customEras = rawEraList ?? baseEpisode.eras;
+
+  const yearStart =
+    root && typeof root.yearStart === 'number' && Number.isFinite(root.yearStart)
+      ? Math.round(root.yearStart)
+      : undefined;
+  const yearEnd =
+    root && typeof root.yearEnd === 'number' && Number.isFinite(root.yearEnd)
+      ? Math.round(root.yearEnd)
+      : undefined;
+
+  let cornerMetric: EpisodeData['cornerMetric'];
+  if (root && root.cornerMetric && typeof root.cornerMetric === 'object') {
+    const cm = root.cornerMetric as Record<string, unknown>;
+    const label = typeof cm.label === 'string' ? cm.label.trim() : '';
+    const value =
+      typeof cm.value === 'number' || typeof cm.value === 'string' ? cm.value : undefined;
+    if (label && value !== undefined) {
+      cornerMetric = {
+        label,
+        value,
+        ...(typeof cm.suffix === 'string' ? { suffix: cm.suffix } : {}),
+      };
+    }
+  }
 
   const rawTitle =
     root && typeof root.episodeTitle === 'string' && root.episodeTitle.trim()
@@ -300,16 +370,36 @@ export function resolveStoryPackFromJson(
   }
 
   const rawFactions = root?.factions ?? root?.models;
+  const baseModelsForMerge =
+    rawFactions && Array.isArray(rawFactions) && rawFactions.length > 0 && rawFactions.every((f) => f && typeof f === 'object' && typeof (f as Record<string, unknown>).id === 'string')
+      ? // If the JSON defines its own full factions list, start fresh with JSON factions first
+        (() => {
+          const jsonIds = new Set(
+            rawFactions.map((f) =>
+              canonicalFactionId((f as Record<string, unknown>).id),
+            ),
+          );
+          const matchingExisting = baseEpisode.models.filter((m) => jsonIds.has(m.id));
+          return matchingExisting.length > 0 ? matchingExisting : baseEpisode.models;
+        })()
+      : baseEpisode.models;
+
   let models = rawFactions
-    ? mergeFactionsIntoModels(baseEpisode.models, rawFactions, customEras.length, baselineOverall)
+    ? mergeFactionsIntoModels(baseModelsForMerge, rawFactions, customEras.length, baselineOverall)
     : baseEpisode.models.map((m) => ({ ...m, eras: m.eras.map((e) => ({ ...e })) }));
+
+  const derivedBaselineLabel =
+    yearStart !== undefined ? String(yearStart) : targetRegion.startingBaseline.label;
 
   let turnZeroBaseline: (EraEntry & { label?: string }) | undefined =
     baseEpisode.turnZeroBaseline ?? targetRegion.startingBaseline;
 
   if (rawBaseline !== undefined) {
     if (typeof rawBaseline === 'number' && Number.isFinite(rawBaseline)) {
-      turnZeroBaseline = patchEraEntryWithScore(targetRegion.startingBaseline, rawBaseline);
+      turnZeroBaseline = {
+        ...patchEraEntryWithScore(targetRegion.startingBaseline, rawBaseline),
+        label: derivedBaselineLabel,
+      };
       models = models.map((m) => ({
         ...m,
         eras: m.eras.map((e, idx) => (idx === 0 ? patchEraEntryWithScore(e, rawBaseline) : e)),
@@ -320,9 +410,14 @@ export function resolveStoryPackFromJson(
         bObj.scores && typeof bObj.scores === 'object'
           ? (bObj.scores as Record<string, unknown>)
           : bObj;
-      const hasPerFactionKeys = Object.keys(scoreMapCandidate).some((k) =>
-        ['chatgpt', 'claude', 'grok', 'real', 'gpt', 'realhistory'].includes(canonicalFactionId(k)),
-      );
+      const modelIds = new Set(models.map((m) => m.id));
+      const hasPerFactionKeys = Object.keys(scoreMapCandidate).some((k) => {
+        const cid = canonicalFactionId(k);
+        return (
+          modelIds.has(cid) ||
+          ['chatgpt', 'claude', 'grok', 'real', 'gpt', 'realhistory'].includes(cid)
+        );
+      });
 
       if (hasPerFactionKeys) {
         models = models.map((m) => {
@@ -351,7 +446,7 @@ export function resolveStoryPackFromJson(
           label:
             typeof bObj.label === 'string' && bObj.label.trim()
               ? bObj.label.trim()
-              : targetRegion.startingBaseline.label,
+              : derivedBaselineLabel,
         };
         if (!hasPerFactionKeys) {
           models = models.map((m) => ({
@@ -361,6 +456,8 @@ export function resolveStoryPackFromJson(
         }
       }
     }
+  } else if (yearStart !== undefined && turnZeroBaseline) {
+    turnZeroBaseline = { ...turnZeroBaseline, label: String(yearStart) };
   }
 
   const maxEra = Math.max(0, customEras.length - 1);
@@ -370,7 +467,10 @@ export function resolveStoryPackFromJson(
     hasRegionSpec ||
     Boolean(rawFactions) ||
     rawBaseline !== undefined ||
-    (root && Array.isArray(root.eras) && root.eras.length > 0) ||
+    Boolean(rawEraList) ||
+    yearStart !== undefined ||
+    yearEnd !== undefined ||
+    Boolean(cornerMetric) ||
     (root && (typeof root.episodeTitle === 'string' || typeof root.title === 'string'));
 
   const episodeOverride: EpisodeData | null = needsEpisodeSwitch
@@ -378,6 +478,9 @@ export function resolveStoryPackFromJson(
         ...baseEpisode,
         episodeTitle: rawTitle,
         regionId: targetRegion.id,
+        ...(yearStart !== undefined ? { yearStart } : {}),
+        ...(yearEnd !== undefined ? { yearEnd } : {}),
+        ...(cornerMetric ? { cornerMetric } : {}),
         turnZeroBaseline,
         eras: customEras,
         models,

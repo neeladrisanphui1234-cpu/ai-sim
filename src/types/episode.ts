@@ -523,6 +523,46 @@ export interface MapEventSpec {
   events: MapEventPrimitive[];
 }
 
+/* === Universal Geopolitical Engine Specs (HairlineStamp, RegionStates, Border Clash) === */
+export interface HairlineStampSpec {
+  left: string;
+  right: string;
+}
+
+export type RegionControlStatus =
+  | 'neutral'
+  | 'influenced'
+  | 'controlled'
+  | 'contested'
+  | 'occupied';
+
+export interface RegionStateEntry {
+  owner: string;
+  status: RegionControlStatus;
+  label?: string;
+  color?: string;
+}
+
+export type RegionStatesSpec = Record<string, RegionStateEntry>;
+
+export interface ClashSpec {
+  zone?: string;
+  x: number;
+  y: number;
+  angleDeg?: number;
+  intensity?: number;
+  droneView?: boolean;
+  attackerColor?: string;
+  defenderColor?: string;
+  label?: string;
+}
+
+export interface CornerMetricSpec {
+  label: string;
+  value: string | number;
+  suffix?: string;
+}
+
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
 
 export type ForkCueId =
@@ -652,6 +692,9 @@ export interface StoryShot {
   headlineCard?: HeadlineCardSpec;
   splitCompare?: SplitCompareSpec;
   deskIntro?: DeskIntroSpec;
+  hairlineStamp?: HairlineStampSpec;
+  regionStates?: RegionStatesSpec;
+  clash?: ClashSpec;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -1647,6 +1690,74 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     }
   }
 
+  let hairlineStamp: HairlineStampSpec | undefined;
+  if (obj.hairlineStamp && typeof obj.hairlineStamp === 'object') {
+    const hs = obj.hairlineStamp as Record<string, unknown>;
+    const left = typeof hs.left === 'string' ? hs.left.trim() : '';
+    const right = typeof hs.right === 'string' ? hs.right.trim() : '';
+    if (left || right) {
+      hairlineStamp = { left, right };
+    }
+  }
+
+  let regionStates: RegionStatesSpec | undefined;
+  if (obj.regionStates && typeof obj.regionStates === 'object' && !Array.isArray(obj.regionStates)) {
+    const VALID_STATUSES: RegionControlStatus[] = [
+      'neutral',
+      'influenced',
+      'controlled',
+      'contested',
+      'occupied',
+    ];
+    const parsedRegions: RegionStatesSpec = {};
+    for (const [key, val] of Object.entries(obj.regionStates as Record<string, unknown>)) {
+      const k = key.trim().toLowerCase().replace(/[\s-]+/g, '_');
+      if (!k || !val || typeof val !== 'object') continue;
+      const entry = val as Record<string, unknown>;
+      const owner = typeof entry.owner === 'string' ? entry.owner.trim() : 'neutral';
+      const rawStatus =
+        typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : 'neutral';
+      const status: RegionControlStatus = VALID_STATUSES.includes(rawStatus as RegionControlStatus)
+        ? (rawStatus as RegionControlStatus)
+        : 'neutral';
+      parsedRegions[k] = {
+        owner,
+        status,
+        ...(typeof entry.label === 'string' && entry.label.trim() ? { label: entry.label.trim() } : {}),
+        ...(typeof entry.color === 'string' && entry.color.trim() ? { color: entry.color.trim() } : {}),
+      };
+    }
+    if (Object.keys(parsedRegions).length > 0) {
+      regionStates = parsedRegions;
+    }
+  }
+
+  let clash: ClashSpec | undefined;
+  if (obj.clash && typeof obj.clash === 'object') {
+    const cl = obj.clash as Record<string, unknown>;
+    const x = typeof cl.x === 'number' && Number.isFinite(cl.x) ? Math.max(0, Math.min(100, cl.x)) : 50;
+    const y = typeof cl.y === 'number' && Number.isFinite(cl.y) ? Math.max(0, Math.min(100, cl.y)) : 50;
+    clash = {
+      ...(typeof cl.zone === 'string' && cl.zone.trim() ? { zone: cl.zone.trim() } : {}),
+      x,
+      y,
+      ...(typeof cl.angleDeg === 'number' && Number.isFinite(cl.angleDeg)
+        ? { angleDeg: cl.angleDeg }
+        : { angleDeg: 0 }),
+      ...(typeof cl.intensity === 'number' && Number.isFinite(cl.intensity)
+        ? { intensity: Math.max(0.1, Math.min(1, cl.intensity)) }
+        : { intensity: 0.8 }),
+      ...(typeof cl.droneView === 'boolean' ? { droneView: cl.droneView } : {}),
+      ...(typeof cl.attackerColor === 'string' && cl.attackerColor.trim()
+        ? { attackerColor: cl.attackerColor.trim() }
+        : {}),
+      ...(typeof cl.defenderColor === 'string' && cl.defenderColor.trim()
+        ? { defenderColor: cl.defenderColor.trim() }
+        : {}),
+      ...(typeof cl.label === 'string' && cl.label.trim() ? { label: cl.label.trim() } : {}),
+    };
+  }
+
   return {
     eraIndex,
     mode,
@@ -1680,6 +1791,9 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(headlineCard ? { headlineCard } : {}),
     ...(splitCompare ? { splitCompare } : {}),
     ...(deskIntro ? { deskIntro } : {}),
+    ...(hairlineStamp ? { hairlineStamp } : {}),
+    ...(regionStates ? { regionStates } : {}),
+    ...(clash ? { clash } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))
@@ -1701,6 +1815,9 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
 export interface EpisodeData {
   episodeTitle: string;
   regionId?: string;
+  yearStart?: number;
+  yearEnd?: number;
+  cornerMetric?: CornerMetricSpec;
   turnZeroBaseline?: EraEntry & { label?: string };
   coldOpen: ColdOpenCardItem[];
   eras: string[];
