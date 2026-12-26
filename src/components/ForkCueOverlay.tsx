@@ -43,7 +43,7 @@ const FORK_META: Record<
     stampColor: '#60a5fa',
     vectorLabel: 'HISTORICAL: REJECTED  vs.  WHAT IF: PM IN DELHI',
     detail:
-      'Archival counterfactual split: declined national coalition premiership versus regional consolidation in Kolkata.',
+      'Archival counterfactual split: declined national coalition premiership versus regional consolidation.',
     accent: '#60a5fa',
     kind: 'branch',
     sceneType: 'jyoti_basu_1996',

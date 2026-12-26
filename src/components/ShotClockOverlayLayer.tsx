@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import {
   ArcGaugeSpec,
+  AtmosphereMode,
+  BloodlineSpec,
   ChanceRollSpec,
   ChatBubbleSpec,
   ClashSpec,
@@ -16,9 +18,11 @@ import {
   ModelLane,
   OdometerBadgeSpec,
   PaperCardSpec,
+  RankBadgeSpec,
   RegionStatesSpec,
   SlamStampSpec,
   SplitCompareSpec,
+  VerdictCardSpec,
   YearDialWipeSpec,
 } from '../types/episode';
 import { OverlayVisibilityPlan } from '../utils/overlayPriority';
@@ -27,7 +31,7 @@ import { FlipCalendarBadge } from './FlipCalendarBadge';
 import { OdometerBadge } from './OdometerBadge';
 import { ArcGaugeOverlay } from './ArcGaugeOverlay';
 import { ChatBubbleOverlay } from './ChatBubbleOverlay';
-import { ChanceRollOverlay } from './ChanceRollOverlay';
+import { DecisionVerdictCard } from './ChanceRollOverlay';
 import { SlamStampOverlay } from './SlamStampOverlay';
 import { YearDialWipe } from './YearDialWipe';
 import { MapEventOverlay } from './MapEventOverlay';
@@ -37,10 +41,13 @@ import { CompactScoreboard } from './CompactScoreboard';
 import { CutawayPlateOverlay } from './CutawayPlateOverlay';
 import { HeadlineCardOverlay } from './HeadlineCardOverlay';
 import { SplitCompareOverlay } from './SplitCompareOverlay';
-import { DeskIntroOverlay } from './DeskIntroOverlay';
+import { DeskIntroOverlay, DeskIntroStoryMeta } from './DeskIntroOverlay';
 import { HairlineStamp } from './HairlineStamp';
 import { RegionControlLayer } from './RegionControlLayer';
 import { BorderClashOverlay } from './BorderClashOverlay';
+import { BloodlineCard } from './BloodlineCard';
+import { RankBadge } from './RankBadge';
+import { AtmosphereTint } from './AtmosphereTint';
 
 export interface ShotClockSnapshot {
   progress: number;
@@ -78,6 +85,11 @@ interface ShotClockOverlayLayerProps {
   activeHairlineStamp?: HairlineStampSpec | null;
   activeRegionStates?: RegionStatesSpec | null;
   activeClash?: ClashSpec | null;
+  activeVerdictCard?: VerdictCardSpec | null;
+  activeBloodline?: BloodlineSpec | null;
+  activeRankBadge?: RankBadgeSpec | null;
+  activeAtmosphere?: AtmosphereMode | null;
+  storyMeta?: DeskIntroStoryMeta;
   activeShotScores?: Record<string, number> | null;
   onCloseDataSlide: () => void;
   onClosePaperCard: () => void;
@@ -117,6 +129,11 @@ export function ShotClockOverlayLayer({
   activeHairlineStamp = null,
   activeRegionStates = null,
   activeClash = null,
+  activeVerdictCard = null,
+  activeBloodline = null,
+  activeRankBadge = null,
+  activeAtmosphere = null,
+  storyMeta,
   activeShotScores = null,
   onCloseDataSlide,
   onClosePaperCard,
@@ -128,6 +145,14 @@ export function ShotClockOverlayLayer({
 
   return (
     <>
+      {overlayPlan.showAtmosphere && activeAtmosphere && (
+        <AtmosphereTint
+          key={`atmo-${scriptPlaying ? scriptIndex : 'm'}-${activeAtmosphere}`}
+          atmosphere={activeAtmosphere}
+          shotProgress={shotProgress}
+        />
+      )}
+
       {overlayPlan.showRegionStates && activeRegionStates && (
         <RegionControlLayer
           key={`reg-${scriptPlaying ? scriptIndex : 'm'}-${Object.keys(activeRegionStates).length}`}
@@ -150,6 +175,24 @@ export function ShotClockOverlayLayer({
           key={`hairline-${scriptPlaying ? scriptIndex : 'm'}-${activeHairlineStamp.left}-${activeHairlineStamp.right}`}
           stamp={activeHairlineStamp}
           shotProgress={shotProgress}
+        />
+      )}
+
+      {overlayPlan.showRankBadge && activeRankBadge && (
+        <RankBadge
+          key={`rank-${scriptPlaying ? scriptIndex : 'm'}-${activeRankBadge.rank}-${activeRankBadge.power}`}
+          rankBadge={activeRankBadge}
+          shotProgress={shotProgress}
+          shotElapsedSec={shotElapsedSec}
+        />
+      )}
+
+      {overlayPlan.showBloodline && activeBloodline && (
+        <BloodlineCard
+          key={`bloodline-${scriptPlaying ? scriptIndex : 'm'}-${activeBloodline.name}-${activeBloodline.year}`}
+          bloodline={activeBloodline}
+          shotProgress={shotProgress}
+          shotElapsedSec={shotElapsedSec}
         />
       )}
       {overlayPlan.showCallout && activeCallout && (
@@ -240,9 +283,10 @@ export function ShotClockOverlayLayer({
         />
       )}
 
-      {overlayPlan.showChanceRoll && activeChanceRoll && (
-        <ChanceRollOverlay
-          key={`chance-${scriptPlaying ? scriptIndex : 'm'}-${activeChanceRoll.title}-${activeChanceRoll.rollValue}`}
+      {overlayPlan.showChanceRoll && (activeVerdictCard || activeChanceRoll) && (
+        <DecisionVerdictCard
+          key={`verdict-${scriptPlaying ? scriptIndex : 'm'}-${activeVerdictCard?.title ?? activeChanceRoll?.title ?? 'v'}`}
+          verdictCard={activeVerdictCard}
           roll={activeChanceRoll}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
@@ -303,6 +347,7 @@ export function ShotClockOverlayLayer({
         <DeskIntroOverlay
           key={`desk-intro-${scriptPlaying ? scriptIndex : 'm'}-${activeDeskIntro.slamTitle ?? 'default'}`}
           spec={activeDeskIntro}
+          storyMeta={storyMeta}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />

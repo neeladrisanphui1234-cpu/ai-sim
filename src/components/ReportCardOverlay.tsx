@@ -227,7 +227,7 @@ export function ReportCardOverlay({
             </table>
           </div>
 
-          {/* 2026 Final Verdicts (adaptive 3/4-column editorial cards) */}
+          {/* Final Verdicts (adaptive 3/4-column editorial cards) */}
           <div>
             <h3 className="font-mono text-xs uppercase tracking-[0.16em] text-[#6b655a] mb-3">
               {region.geo.sceneLabels.verdictHeading}

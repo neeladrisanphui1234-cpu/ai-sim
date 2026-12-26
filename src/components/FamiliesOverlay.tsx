@@ -290,8 +290,8 @@ export function FamiliesOverlay({
 
   const activeFamily = families.find((f) => f.id === selectedId) ?? families[0] ?? null;
   const activeEraLabel = eras[eraIndex] ?? '';
-  const startLabel = region.startingBaseline.label || '1947';
-  const endLabel = region.geo.sceneLabels.finalYearFallback || '2026';
+  const startLabel = region.startingBaseline.label || 'START';
+  const endLabel = region.geo.sceneLabels.finalYearFallback || 'FINAL';
 
   return (
     <div

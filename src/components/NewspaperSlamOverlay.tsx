@@ -62,7 +62,7 @@ export function NewspaperSlamOverlay({
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#06080e]/92 p-5"
       role="dialog"
       aria-modal="true"
-      aria-label="The Bengal Chronicle Midnight Edition"
+      aria-label={edition.masthead || 'Simulation Chronicle Edition'}
       onClick={onClose}
     >
       <article

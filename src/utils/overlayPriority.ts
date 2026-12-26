@@ -1,5 +1,7 @@
 import {
   ArcGaugeSpec,
+  AtmosphereMode,
+  BloodlineSpec,
   ChanceRollSpec,
   ChatBubbleSpec,
   ClashSpec,
@@ -18,12 +20,14 @@ import {
   OdometerBadgeSpec,
   OverlayType,
   PaperCardSpec,
+  RankBadgeSpec,
   RegionStatesSpec,
   SlamStampSpec,
   SplitCompareSpec,
   SpotlightMetric,
   StageMode,
   StoryCutsceneSpec,
+  VerdictCardSpec,
   YearDialWipeSpec,
 } from '../types/episode';
 
@@ -95,6 +99,10 @@ export interface OverlayPriorityInput {
   activeHairlineStamp?: HairlineStampSpec | null;
   activeRegionStates?: RegionStatesSpec | null;
   activeClash?: ClashSpec | null;
+  activeVerdictCard?: VerdictCardSpec | null;
+  activeBloodline?: BloodlineSpec | null;
+  activeRankBadge?: RankBadgeSpec | null;
+  activeAtmosphere?: AtmosphereMode | null;
   showSubtitlesEnabled?: boolean;
 }
 
@@ -129,6 +137,9 @@ export interface OverlayVisibilityPlan {
   showHairlineStamp: boolean;
   showRegionStates: boolean;
   showClash: boolean;
+  showBloodline: boolean;
+  showRankBadge: boolean;
+  showAtmosphere: boolean;
   hideSecondaryLowerFrame: boolean;
 }
 
@@ -142,7 +153,8 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const hasScoreboard = stageClear && Boolean(input.activeScoreboard);
   const hasSplitCompare = stageClear && Boolean(input.activeSplitCompare);
   const hasCutawayPlate = stageClear && Boolean(input.activeCutawayPlate);
-  const hasChanceRoll = stageClear && Boolean(input.activeChanceRoll);
+  const hasChanceRoll =
+    stageClear && Boolean(input.activeVerdictCard || input.activeChanceRoll);
   const hasPaperCard = stageClear && Boolean(input.activePaperCard);
   const hasHeadlineCard = stageClear && Boolean(input.activeHeadlineCard) && textGate;
   const hasForkCue = stageClear && Boolean(input.activeForkCue) && textGate;
@@ -262,6 +274,21 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     (input.stageMode === 'map' || input.stageMode === 'lineup' || input.stageMode === 'world') &&
     Boolean(input.activeRegionStates && Object.keys(input.activeRegionStates).length > 0);
   const showClash = stageClear && !isFocalOverlay && Boolean(input.activeClash);
+  const showBloodline =
+    stageClear &&
+    !isFocalOverlay &&
+    !showChatBubble &&
+    !showYearDial &&
+    Boolean(input.activeBloodline);
+  const showRankBadge =
+    stageClear &&
+    !isFocalOverlay &&
+    !showDeskIntro &&
+    !showYearDial &&
+    Boolean(input.activeRankBadge);
+  const showAtmosphere =
+    stageClear &&
+    Boolean(input.activeAtmosphere && input.activeAtmosphere !== 'clean');
 
   const isLegacyOverlayTakeover =
     input.overlay === 'families' ||
@@ -312,6 +339,9 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     showHairlineStamp,
     showRegionStates,
     showClash,
+    showBloodline,
+    showRankBadge,
+    showAtmosphere,
     hideSecondaryLowerFrame,
   };
 }

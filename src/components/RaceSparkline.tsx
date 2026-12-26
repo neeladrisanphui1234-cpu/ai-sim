@@ -147,7 +147,7 @@ export function RaceSparkline({
             );
           })}
 
-          {/* Single Shared 1947 Turn 0 Origin Dot */}
+          {/* Single Shared Turn 0 Origin Dot */}
           <circle
             cx={t0x}
             cy={t0y}

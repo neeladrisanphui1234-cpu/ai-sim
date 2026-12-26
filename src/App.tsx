@@ -16,6 +16,10 @@ import {
   ClashSpec,
   HairlineStampSpec,
   RegionStatesSpec,
+  AtmosphereMode,
+  BloodlineSpec,
+  RankBadgeSpec,
+  VerdictCardSpec,
   DocumentaryChartType,
   EpisodeData,
   EraFateVerdict,
@@ -40,6 +44,7 @@ import {
   WorldStyleMode,
   YearDialWipeSpec,
   normalizeStoryShot,
+  computeFinalAverage,
 } from './types/episode';
 import { getDefaultEpisodeForRegion, resolveRegionConfig } from './regions';
 import { RegionProvider, useRegion } from './regions/RegionContext';
@@ -181,6 +186,10 @@ function AppInner() {
   const [activeHairlineStamp, setActiveHairlineStamp] = useState<HairlineStampSpec | null>(null);
   const [activeRegionStates, setActiveRegionStates] = useState<RegionStatesSpec | null>(null);
   const [activeClash, setActiveClash] = useState<ClashSpec | null>(null);
+  const [activeVerdictCard, setActiveVerdictCard] = useState<VerdictCardSpec | null>(null);
+  const [activeBloodline, setActiveBloodline] = useState<BloodlineSpec | null>(null);
+  const [activeRankBadge, setActiveRankBadge] = useState<RankBadgeSpec | null>(null);
+  const [activeAtmosphere, setActiveAtmosphere] = useState<AtmosphereMode | null>(null);
   const [showSubtitles, setShowSubtitles] = useState<boolean>(false);
   const [activeYearDial, setActiveYearDial] = useState<YearDialWipeSpec | null>(null);
   const [activePaperCard, setActivePaperCard] = useState<PaperCardSpec | null>(null);
@@ -900,6 +909,10 @@ function AppInner() {
         setActiveHairlineStamp(shot.hairlineStamp ?? null);
         setActiveRegionStates(shot.regionStates ?? null);
         setActiveClash(shot.clash ?? null);
+        setActiveVerdictCard(shot.verdictCard ?? null);
+        setActiveBloodline(shot.bloodline ?? null);
+        setActiveRankBadge(shot.rankBadge ?? null);
+        setActiveAtmosphere(shot.atmosphere ?? null);
         setActiveYearDial(shot.yearDial ?? null);
         setActivePaperCard(shot.paperCard ?? null);
         setActiveChatBubble(shot.chatBubble ?? null);
@@ -1202,6 +1215,10 @@ function AppInner() {
       setActiveHairlineStamp(null);
       setActiveRegionStates(null);
       setActiveClash(null);
+      setActiveVerdictCard(null);
+      setActiveBloodline(null);
+      setActiveRankBadge(null);
+      setActiveAtmosphere(null);
       setActiveYearDial(null);
       deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
       clashBoomStepRef.current = { shotIdx: -1, stepMask: 0 };
@@ -1336,6 +1353,10 @@ function AppInner() {
         setActiveHairlineStamp(null);
         setActiveRegionStates(null);
         setActiveClash(null);
+        setActiveVerdictCard(null);
+        setActiveBloodline(null);
+        setActiveRankBadge(null);
+        setActiveAtmosphere(null);
         setActiveYearDial(null);
         setActivePaperCard(null);
         setActiveChatBubble(null);
@@ -1445,10 +1466,8 @@ function AppInner() {
             playUiSfx('chat_send');
           }
         }
-        if (plan?.showChanceRoll && activeWin.shot.chanceRoll) {
-          if (prog >= 0.08 && prog < 0.62) {
-            playUiSfx('roll_tick');
-          } else if (prog >= 0.62 && chanceLandSfxShotIdxRef.current !== activeIdx) {
+        if (plan?.showChanceRoll && (activeWin.shot.verdictCard || activeWin.shot.chanceRoll)) {
+          if (elapsedSec >= 0.22 && chanceLandSfxShotIdxRef.current !== activeIdx) {
             chanceLandSfxShotIdxRef.current = activeIdx;
             playUiSfx('stamp');
           }
@@ -1870,7 +1889,15 @@ function AppInner() {
       chanceLandSfxShotIdxRef.current = -1;
       slamStampSfxShotIdxRef.current = -1;
       deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
+      clashBoomStepRef.current = { shotIdx: -1, stepMask: 0 };
       setActiveDeskIntro(null);
+      setActiveHairlineStamp(null);
+      setActiveRegionStates(null);
+      setActiveClash(null);
+      setActiveVerdictCard(null);
+      setActiveBloodline(null);
+      setActiveRankBadge(null);
+      setActiveAtmosphere(null);
       setMovieMode(false);
       setMoviePaused(false);
       setScriptPlaying(false);
@@ -1907,6 +1934,15 @@ function AppInner() {
       chanceLandSfxShotIdxRef.current = -1;
       slamStampSfxShotIdxRef.current = -1;
       deskIntroSfxStepRef.current = { shotIdx: -1, stepMask: 0 };
+      clashBoomStepRef.current = { shotIdx: -1, stepMask: 0 };
+      setActiveDeskIntro(null);
+      setActiveHairlineStamp(null);
+      setActiveRegionStates(null);
+      setActiveClash(null);
+      setActiveVerdictCard(null);
+      setActiveBloodline(null);
+      setActiveRankBadge(null);
+      setActiveAtmosphere(null);
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
@@ -2599,6 +2635,10 @@ function AppInner() {
     activeHairlineStamp,
     activeRegionStates,
     activeClash,
+    activeVerdictCard,
+    activeBloodline,
+    activeRankBadge,
+    activeAtmosphere,
     showSubtitlesEnabled: showSubtitles,
   });
   overlayPlanRef.current = overlayPlan;
@@ -2861,6 +2901,7 @@ function AppInner() {
               chanceLandSfxShotIdxRef.current = activeIdx;
               slamStampSfxShotIdxRef.current = activeIdx;
               deskIntroSfxStepRef.current = { shotIdx: activeIdx, stepMask: 0b1111111 };
+              clashBoomStepRef.current = { shotIdx: activeIdx, stepMask: 0b1111 };
               lastAudioTickTimeRef.current = t;
               setScriptIndex(activeIdx);
               applyStoryShotRef.current(shot, activeIdx, false);
@@ -2942,7 +2983,10 @@ function AppInner() {
           overlayPlan.showYearDial ||
           overlayPlan.showHairlineStamp ||
           overlayPlan.showRegionStates ||
-          overlayPlan.showClash) && (
+          overlayPlan.showClash ||
+          overlayPlan.showBloodline ||
+          overlayPlan.showRankBadge ||
+          overlayPlan.showAtmosphere) && (
           <ShotClockOverlayLayer
             subscribeClock={subscribeShotClock}
             getClockSnapshot={getShotClockSnapshot}
@@ -2972,6 +3016,23 @@ function AppInner() {
             activeHairlineStamp={activeHairlineStamp}
             activeRegionStates={activeRegionStates}
             activeClash={activeClash}
+            activeVerdictCard={activeVerdictCard}
+            activeBloodline={activeBloodline}
+            activeRankBadge={activeRankBadge}
+            activeAtmosphere={activeAtmosphere}
+            storyMeta={{
+              title: episode.episodeTitle,
+              regionId: episode.regionId ?? activeRegionId,
+              yearStart: episode.yearStart,
+              yearEnd: episode.yearEnd,
+              baselineOverall: episode.turnZeroBaseline
+                ? computeFinalAverage(episode.turnZeroBaseline)
+                : undefined,
+              baselineLabel: episode.turnZeroBaseline?.label,
+              baselineStability: episode.turnZeroBaseline?.stab,
+              baselineRank: activeRankBadge?.rank,
+              factions: episode.models,
+            }}
             activeShotScores={activeShotScores}
             onCloseDataSlide={() => setActiveDataSlide(null)}
             onClosePaperCard={() => setActivePaperCard(null)}

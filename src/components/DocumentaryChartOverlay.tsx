@@ -156,7 +156,7 @@ export function DocumentaryChartOverlay({
               ? `Budget Allocation · ${eraLabel}`
               : chartType === 'compare'
                 ? `Metrics & Era Delta · ${eraLabel}`
-                : `Cumulative Trajectory (${eras[0]?.split('–')[0] ?? '1947'} → ${eraLabel})`}
+                : `Cumulative Trajectory (${eras[0]?.split('–')[0] ?? 'START'} → ${eraLabel})`}
           </h3>
           <p className="text-xs text-amber-200/90 leading-snug mt-0.5" title={oneLineContext}>
             {oneLineContext}

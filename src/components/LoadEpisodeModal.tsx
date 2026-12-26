@@ -352,7 +352,7 @@ export function LoadEpisodeModal({
                   ? stagedAudioFile.name
                   : currentAudioName
                     ? `Current audio: ${currentAudioName}`
-                    : 'Audio: waiting for .mp3 / .wav (e.g., ep01_bengal_v3_MASTER.mp3)'}
+                    : 'Audio: waiting for .mp3 / .wav (e.g., episode_master.mp3)'}
               </span>
             </div>
             {stagedAudioFile && (

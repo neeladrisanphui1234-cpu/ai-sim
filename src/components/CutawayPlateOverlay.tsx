@@ -154,7 +154,7 @@ export function CutawayPlateOverlay({
           className="pointer-events-none absolute inset-2.5 border border-[#f8fafc]/35"
         />
 
-        {/* Top-left crisp corner caption tag (e.g. 1975 · THE EMERGENCY) */}
+        {/* Top-left crisp corner caption tag (e.g. YEAR · EVENT) */}
         {plate.captionTag && (
           <div
             className="absolute top-5 left-5 z-20 max-w-[min(420px,80vw)] border-2 border-[#0f172a] bg-[#f7f2e7] px-3.5 py-1.5 text-[#0f172a] shadow-[4px_4px_0_#0f172a]"

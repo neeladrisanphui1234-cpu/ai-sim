@@ -563,6 +563,38 @@ export interface CornerMetricSpec {
   suffix?: string;
 }
 
+export type VerdictOutcome = 'IT WORKS' | 'MISS' | 'BACKFIRE';
+
+export interface VerdictCardSpec {
+  title: string;
+  action?: string;
+  outcome: VerdictOutcome;
+  consequence?: string;
+  color?: string;
+}
+
+export type BloodlineStatus = 'alive' | 'lost' | 'new';
+
+export interface BloodlineSpec {
+  generation: string | number;
+  name: string;
+  age: number | string;
+  year: number | string;
+  status: BloodlineStatus;
+  line: string;
+  factionColor?: string;
+}
+
+export interface RankBadgeSpec {
+  rank: number | string;
+  power: number | string;
+  stability: number;
+  yearsLeft: number | string;
+  factionColor?: string;
+}
+
+export type AtmosphereMode = 'heatwave' | 'solar_dim' | 'war_red' | 'clean';
+
 import { VignetteId, normalizeVignetteId } from '../vignettes/types';
 
 export type ForkCueId =
@@ -695,6 +727,10 @@ export interface StoryShot {
   hairlineStamp?: HairlineStampSpec;
   regionStates?: RegionStatesSpec;
   clash?: ClashSpec;
+  verdictCard?: VerdictCardSpec;
+  bloodline?: BloodlineSpec;
+  rankBadge?: RankBadgeSpec;
+  atmosphere?: AtmosphereMode;
 }
 
 function normalizeSpotlightMetric(raw: unknown): SpotlightMetric | undefined {
@@ -1758,6 +1794,85 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     };
   }
 
+  let verdictCard: VerdictCardSpec | undefined;
+  if (obj.verdictCard && typeof obj.verdictCard === 'object') {
+    const vc = obj.verdictCard as Record<string, unknown>;
+    const title = typeof vc.title === 'string' ? vc.title.trim() : '';
+    const rawOutcome = typeof vc.outcome === 'string' ? vc.outcome.trim().toUpperCase() : 'MISS';
+    const outcome: VerdictOutcome =
+      rawOutcome === 'IT WORKS' || rawOutcome === 'WORKED' || rawOutcome === 'SUCCESS'
+        ? 'IT WORKS'
+        : rawOutcome === 'BACKFIRE' || rawOutcome === 'FAIL' || rawOutcome === 'FAILED'
+          ? 'BACKFIRE'
+          : 'MISS';
+    if (title || typeof vc.action === 'string') {
+      verdictCard = {
+        title: title || String(vc.action ?? '').trim(),
+        ...(typeof vc.action === 'string' && vc.action.trim() ? { action: vc.action.trim() } : {}),
+        outcome,
+        ...(typeof vc.consequence === 'string' && vc.consequence.trim()
+          ? { consequence: vc.consequence.trim() }
+          : {}),
+        ...(typeof vc.color === 'string' && vc.color.trim() ? { color: vc.color.trim() } : {}),
+      };
+    }
+  }
+
+  let bloodline: BloodlineSpec | undefined;
+  if (obj.bloodline && typeof obj.bloodline === 'object') {
+    const bl = obj.bloodline as Record<string, unknown>;
+    const name = typeof bl.name === 'string' ? bl.name.trim() : '';
+    const line = typeof bl.line === 'string' ? bl.line.trim() : '';
+    if (name && line) {
+      const rawStatus = typeof bl.status === 'string' ? bl.status.trim().toLowerCase() : 'alive';
+      const status: BloodlineStatus =
+        rawStatus === 'lost' || rawStatus === 'new' ? rawStatus : 'alive';
+      bloodline = {
+        generation:
+          typeof bl.generation === 'number' || typeof bl.generation === 'string'
+            ? bl.generation
+            : 1,
+        name,
+        age: typeof bl.age === 'number' || typeof bl.age === 'string' ? bl.age : '',
+        year: typeof bl.year === 'number' || typeof bl.year === 'string' ? bl.year : '',
+        status,
+        line,
+        ...(typeof bl.factionColor === 'string' && bl.factionColor.trim()
+          ? { factionColor: bl.factionColor.trim() }
+          : {}),
+      };
+    }
+  }
+
+  let rankBadge: RankBadgeSpec | undefined;
+  if (obj.rankBadge && typeof obj.rankBadge === 'object') {
+    const rb = obj.rankBadge as Record<string, unknown>;
+    const stabilityNum =
+      typeof rb.stability === 'number' && Number.isFinite(rb.stability)
+        ? Math.max(0, Math.min(100, rb.stability))
+        : 50;
+    rankBadge = {
+      rank: typeof rb.rank === 'number' || typeof rb.rank === 'string' ? rb.rank : 1,
+      power: typeof rb.power === 'number' || typeof rb.power === 'string' ? rb.power : 0,
+      stability: stabilityNum,
+      yearsLeft:
+        typeof rb.yearsLeft === 'number' || typeof rb.yearsLeft === 'string' ? rb.yearsLeft : '',
+      ...(typeof rb.factionColor === 'string' && rb.factionColor.trim()
+        ? { factionColor: rb.factionColor.trim() }
+        : {}),
+    };
+  }
+
+  const rawAtmo =
+    typeof obj.atmosphere === 'string' ? obj.atmosphere.trim().toLowerCase() : '';
+  const atmosphere: AtmosphereMode | undefined =
+    rawAtmo === 'heatwave' ||
+    rawAtmo === 'solar_dim' ||
+    rawAtmo === 'war_red' ||
+    rawAtmo === 'clean'
+      ? rawAtmo
+      : undefined;
+
   return {
     eraIndex,
     mode,
@@ -1794,6 +1909,10 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(hairlineStamp ? { hairlineStamp } : {}),
     ...(regionStates ? { regionStates } : {}),
     ...(clash ? { clash } : {}),
+    ...(verdictCard ? { verdictCard } : {}),
+    ...(bloodline ? { bloodline } : {}),
+    ...(rankBadge ? { rankBadge } : {}),
+    ...(atmosphere ? { atmosphere } : {}),
     durationMs:
       tStart !== undefined && tEnd !== undefined && tEnd > tStart
         ? Math.max(400, Math.round((tEnd - tStart) * 1000))

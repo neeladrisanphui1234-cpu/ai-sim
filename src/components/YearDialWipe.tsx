@@ -11,7 +11,7 @@ interface YearDialWipeProps {
 
 /**
  * Solid-color circular wipe transition displaying a bold year + 2–4 word chapter title
- * (e.g., "1975: The Emergency", "1991: The Crisis").
+ * (e.g., "YEAR: Milestone Title").
  * Driven purely by shotProgress (0..1): circular wipe open -> hold -> circular wipe out.
  */
 export function YearDialWipe({
