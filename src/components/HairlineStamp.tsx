@@ -7,9 +7,8 @@ interface HairlineStampProps {
 }
 
 /**
- * Whisper-minimal top hairline stamp:
- *   LEFT LABEL  ───────────────────────────  RIGHT LABEL
- * Zero background box, sits cleanly inside the top safe zone.
+ * Corner hairline stamps flanking the top-center Beat A pill without crossing behind it:
+ *   LEFT LABEL  ────         [RANK PILL]         ────  RIGHT LABEL
  */
 export function HairlineStamp({ stamp, shotProgress }: HairlineStampProps) {
   const p = clamp01(shotProgress ?? 0.5);
@@ -22,38 +21,49 @@ export function HairlineStamp({ stamp, shotProgress }: HairlineStampProps) {
     <div
       style={{
         position: 'fixed',
-        top: '18px',
+        top: '22px',
         left: '28px',
         right: '28px',
         pointerEvents: 'none',
-        zIndex: 44,
+        zIndex: 35,
         opacity,
         boxSizing: 'border-box',
       }}
-      className="flex items-center gap-3 select-none"
+      className="flex items-center justify-between gap-4 select-none"
     >
-      {stamp.left && (
-        <span
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-200/85 shrink-0"
-          style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
-        >
-          {stamp.left}
-        </span>
-      )}
-      <div className="flex-1 h-px overflow-hidden relative">
-        <div
-          className="w-full h-full bg-slate-200/45 origin-left"
-          style={{ transform: `scaleX(${lineScale})` }}
-        />
+      <div className="flex items-center gap-2.5 max-w-[30vw]">
+        {stamp.left && (
+          <>
+            <span
+              className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-200/85 truncate"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}
+            >
+              {stamp.left}
+            </span>
+            <span
+              className="hidden sm:block w-10 h-px bg-slate-200/45 origin-left shrink-0"
+              style={{ transform: `scaleX(${lineScale})` }}
+            />
+          </>
+        )}
       </div>
-      {stamp.right && (
-        <span
-          className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-slate-300/80 shrink-0 tabular-nums"
-          style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
-        >
-          {stamp.right}
-        </span>
-      )}
+
+      <div className="flex items-center gap-2.5 max-w-[30vw]">
+        {stamp.right && (
+          <>
+            <span
+              className="hidden sm:block w-10 h-px bg-slate-200/45 origin-right shrink-0"
+              style={{ transform: `scaleX(${lineScale})` }}
+            />
+            <span
+              className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-slate-300/85 truncate tabular-nums"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}
+            >
+              {stamp.right}
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 }

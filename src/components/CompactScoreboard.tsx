@@ -50,7 +50,7 @@ export function CompactScoreboard({
           const prevScore = prevEra ? computeFinalAverage(prevEra) : score;
           const delta = Number((score - prevScore).toFixed(1));
           return {
-            label: m.id === 'real' ? 'REAL HISTORY (Est.)' : m.name,
+            label: m.name,
             score: Number(score.toFixed(1)),
             delta,
             color: m.color,
@@ -61,13 +61,17 @@ export function CompactScoreboard({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center px-5"
-      style={{ backgroundColor: `rgba(5, 8, 15, ${(0.42 * cardT).toFixed(3)})` }}
+      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center px-5 bg-[#05080f]"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse 68% 58% at 50% 45%, rgba(15, 23, 42, 0.85) 0%, #05080f 80%), linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px)',
+        backgroundSize: '100% 100%, 44px 44px, 44px 44px',
+      }}
     >
       <aside
         role="region"
         aria-label={scoreboard.title || 'Faction Scoreboard'}
-        className="pointer-events-none relative box-border w-[min(460px,calc(100vw-40px))] rounded-2xl border border-white/14 bg-[#090e18]/92 backdrop-blur-[12px] px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_64px_rgba(0,0,0,0.72)]"
+        className="pointer-events-none relative box-border w-[min(480px,calc(100vw-40px))] rounded-2xl border border-white/14 bg-[#090e18] px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_28px_72px_rgba(0,0,0,0.88)]"
         style={{
           opacity: cardT,
           transform: `translate3d(0, ${lerp(10, 0, cardT).toFixed(2)}px, 0) scale(${lerp(0.94, 1, cardT).toFixed(4)})`,

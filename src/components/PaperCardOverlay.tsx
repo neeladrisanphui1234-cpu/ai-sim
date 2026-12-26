@@ -1,23 +1,26 @@
 import { Check, X } from 'lucide-react';
 import { PaperCardSpec } from '../types/episode';
 import { clamp01, easeOutBack, easeOutCubic, lerp, remap } from '../utils/clockEasing';
+import { ResourceShutoffStrip, UtilityIconKind } from './NeonMicroGraphics';
 
 interface PaperCardOverlayProps {
   card: PaperCardSpec;
   eraLabel?: string;
+  utilityKinds?: UtilityIconKind[];
   shotProgress?: number;
   shotElapsedSec?: number;
   onClose?: () => void;
 }
 
 /**
- * Tactile off-white/cream paper card replacing dense spreadsheets at video speed.
+ * Beat B Opaque #05080f stage hosting a crisp archival paper card.
  * Supports 4 clean variants: rule, forecast, checklist, report_card.
  * Strictly locked to shotElapsedSec with zero wall-clock timers or CSS keyframes.
  */
 export function PaperCardOverlay({
   card,
   eraLabel,
+  utilityKinds = [],
   shotProgress,
   shotElapsedSec,
   onClose,
@@ -25,19 +28,31 @@ export function PaperCardOverlay({
   const t = Math.max(0, Number.isFinite(shotElapsedSec) ? shotElapsedSec! : 10);
   const p = clamp01(shotProgress ?? 0);
   const cardT = easeOutCubic(remap(t, 0.0, 0.34));
-  const glideScale = lerp(0.94, 1, cardT) * lerp(1.0, 1.07, p);
-  const glideX = Math.sin(p * Math.PI) * 6;
-  const glideY = lerp(16, 0, cardT) - p * 8;
+  const glideScale = lerp(0.95, 1, cardT) * lerp(1.0, 1.05, p);
+  const glideX = Math.sin(p * Math.PI) * 5;
+  const glideY = lerp(16, 0, cardT) - p * 6;
 
   return (
     <div
       role="region"
       aria-label={`Paper Card: ${card.title}`}
-      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center px-6 py-8"
-      style={{ backgroundColor: `rgba(5, 8, 15, ${(0.42 * cardT).toFixed(3)})` }}
+      className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-5 px-6 py-8 bg-[#05080f]"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse 66% 56% at 50% 45%, rgba(15, 23, 42, 0.82) 0%, #05080f 80%), linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px)',
+        backgroundSize: '100% 100%, 44px 44px, 44px 44px',
+      }}
     >
+      {/* Top shot hairline */}
+      <div className="pointer-events-none absolute top-0 left-0 right-0 h-[3px] bg-white/10">
+        <div
+          className="h-full w-full origin-left bg-[#facc15]"
+          style={{ transform: `scaleX(${p.toFixed(4)})` }}
+        />
+      </div>
+
       <div
-        className="pointer-events-auto relative w-full max-w-xl rounded-xl border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_24px_64px_rgba(0,0,0,0.72)] overflow-hidden"
+        className="pointer-events-auto relative w-full max-w-xl rounded-xl border border-[#d6ccb8] bg-[#f3ede0] text-[#1c1917] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_28px_72px_rgba(0,0,0,0.85)] overflow-hidden"
         style={{
           opacity: cardT,
           transform: `translate3d(${glideX.toFixed(2)}px, ${glideY.toFixed(2)}px, 0) rotate(${lerp(-1.4, -0.35 + p * 0.25, cardT).toFixed(3)}deg) scale(${glideScale.toFixed(4)})`,
@@ -45,17 +60,15 @@ export function PaperCardOverlay({
             'repeating-linear-gradient(transparent, transparent 27px, rgba(120, 113, 108, 0.11) 28px)',
         }}
       >
-        {/* Top tactile binding stripe */}
         <div
           className="h-2 w-full"
           style={{ backgroundColor: card.accentColor || '#b45309' }}
         />
 
-        {/* Header */}
         <div className="px-7 pt-5 pb-3 flex items-start justify-between gap-4 border-b border-[#d6ccb8] bg-[#f3ede0]/92">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-block bg-[#facc15]/60 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#1c1917]">
+              <span className="inline-block bg-[#facc15]/75 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#1c1917]">
                 {card.badge ||
                   (card.variant === 'rule'
                     ? 'FIELD RULE'
@@ -87,7 +100,6 @@ export function PaperCardOverlay({
           )}
         </div>
 
-        {/* Body Variants */}
         <div className="px-7 py-6">
           {(card.variant === 'rule' || card.variant === 'forecast') && (
             <div className="space-y-4">
@@ -97,7 +109,7 @@ export function PaperCardOverlay({
                 </p>
               )}
               {card.highlight && (
-                <div className="inline-flex items-center gap-2 rounded-sm border border-[#ca8a04]/50 bg-[#facc15]/60 px-3 py-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-[#1c1917]">
+                <div className="inline-flex items-center gap-2 rounded-sm border border-[#ca8a04]/50 bg-[#facc15]/65 px-3 py-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-[#1c1917]">
                   {card.highlight}
                 </div>
               )}
@@ -177,6 +189,10 @@ export function PaperCardOverlay({
           )}
         </div>
       </div>
+
+      {utilityKinds.length > 0 && (
+        <ResourceShutoffStrip utilityKinds={utilityKinds} shotElapsedSec={t} inline />
+      )}
     </div>
   );
 }

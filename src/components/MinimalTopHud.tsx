@@ -49,7 +49,7 @@ export function MinimalTopHud({
                   style={{ backgroundColor: m.color }}
                 />
                 <span className="font-[var(--font-display)] text-[11px] font-bold text-white whitespace-nowrap">
-                  {isReal ? 'REAL HISTORY' : m.name}
+                  {m.name}
                 </span>
               </span>
               <span className="font-mono text-[11px] font-extrabold text-slate-100 tabular-nums whitespace-nowrap">

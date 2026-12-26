@@ -25,6 +25,7 @@ import {
   SplitCompareSpec,
   VerdictCardSpec,
   YearDialWipeSpec,
+  computeFinalAverage,
 } from '../types/episode';
 import { OverlayVisibilityPlan } from '../utils/overlayPriority';
 import { DataSlideOverlay } from './DataSlideOverlay';
@@ -44,7 +45,6 @@ import { HeadlineCardOverlay } from './HeadlineCardOverlay';
 import { SplitCompareOverlay } from './SplitCompareOverlay';
 import { DeskIntroOverlay, DeskIntroStoryMeta } from './DeskIntroOverlay';
 import { HairlineStamp } from './HairlineStamp';
-import { RegionControlLayer } from './RegionControlLayer';
 import { BorderClashOverlay } from './BorderClashOverlay';
 import { BloodlineCard } from './BloodlineCard';
 import { RankBadge } from './RankBadge';
@@ -58,14 +58,21 @@ export interface ShotClockSnapshot {
   clockActive: boolean;
 }
 
+export interface ProjectedOverlayState {
+  projectPct: ((px: number, py: number, liftY?: number) => { x: number; y: number; visible: boolean }) | null;
+  clashPoint: { x: number; y: number; visible: boolean } | null;
+}
+
 interface ShotClockOverlayLayerProps {
   subscribeClock: (listener: () => void) => () => void;
   getClockSnapshot: () => ShotClockSnapshot;
+  getProjectedOverlay?: () => ProjectedOverlayState;
   overlayPlan: OverlayVisibilityPlan;
   eraLabel: string;
   eraIndex: number;
   isTurnZero: boolean;
   models: ModelLane[];
+  activeFactionId?: string | null;
   scriptPlaying: boolean;
   scriptIndex: number;
   activeDataSlide: DataSlideSpec | null;
@@ -102,17 +109,19 @@ interface ShotClockOverlayLayerProps {
 
 /**
  * Isolated clock-locked overlay host. Subscribes directly to the <audio>.currentTime
- * external store so only the active 2D overlay re-renders on clock ticks while App.tsx
- * and the 3D WebGL stage avoid React re-render overhead.
+ * external store so Beat A world-projected HUDs and Beat B opaque dark data stages
+ * animate cleanly at 60fps without re-rendering App.tsx.
  */
 export function ShotClockOverlayLayer({
   subscribeClock,
   getClockSnapshot,
+  getProjectedOverlay,
   overlayPlan,
   eraLabel,
   eraIndex,
   isTurnZero,
   models,
+  activeFactionId = null,
   scriptPlaying,
   scriptIndex,
   activeDataSlide,
@@ -132,11 +141,8 @@ export function ShotClockOverlayLayer({
   activeHeadlineCard,
   activeSplitCompare,
   activeHairlineStamp = null,
-  activeRegionStates = null,
   activeClash = null,
-  activeClashDomain = 'land',
   activeUtilityIcons = [],
-  showGimbalSplit = false,
   activeVerdictCard = null,
   activeBloodline = null,
   activeRankBadge = null,
@@ -150,6 +156,21 @@ export function ShotClockOverlayLayer({
   const shotProgress = clock.clockActive ? clock.progress : 1;
   const shotElapsedSec = clock.clockActive ? clock.elapsedSec : 10;
   const dialProgress = clock.clockActive ? clock.progress : 0.5;
+  const projected = getProjectedOverlay ? getProjectedOverlay() : null;
+
+  const focusModel =
+    (activeFactionId ? models.find((m) => m.id === activeFactionId) : undefined) ?? models[0];
+  const focusEra = focusModel?.eras[eraIndex] ?? focusModel?.eras[0];
+  const badgePowerNum = Number(activeRankBadge?.power);
+  const powerVal = Number.isFinite(badgePowerNum)
+    ? badgePowerNum
+    : focusEra
+      ? Math.round(computeFinalAverage(focusEra))
+      : undefined;
+  const stabilityVal =
+    activeRankBadge && Number.isFinite(activeRankBadge.stability)
+      ? activeRankBadge.stability
+      : focusEra?.stab;
 
   return (
     <>
@@ -161,35 +182,22 @@ export function ShotClockOverlayLayer({
         />
       )}
 
-      {overlayPlan.showRegionStates && activeRegionStates && (
-        <RegionControlLayer
-          key={`reg-${scriptPlaying ? scriptIndex : 'm'}-${Object.keys(activeRegionStates).length}`}
-          regionStates={activeRegionStates}
-          models={models}
-          shotProgress={shotProgress}
-        />
-      )}
-
       {overlayPlan.showClash && activeClash && (
         <BorderClashOverlay
           key={`clash-${scriptPlaying ? scriptIndex : 'm'}-${activeClash.zone ?? activeClash.x}`}
           clash={activeClash}
+          projectedPoint={projected?.clashPoint ?? null}
           shotProgress={shotProgress}
         />
       )}
 
-      {!overlayPlan.isFullTakeover &&
-        (activeUtilityIcons.length > 0 || showGimbalSplit || (overlayPlan.showClash && Boolean(activeClash))) && (
-          <NeonMicroGraphics
-            key={`neon-${scriptPlaying ? scriptIndex : 'm'}-${activeClashDomain}-${activeUtilityIcons.join(',')}-${showGimbalSplit ? '1' : '0'}`}
-            utilityKinds={activeUtilityIcons}
-            showGimbalSplit={showGimbalSplit}
-            clash={overlayPlan.showClash ? activeClash : null}
-            clashDomain={activeClashDomain}
-            shotProgress={shotProgress}
-            shotElapsedSec={shotElapsedSec}
-          />
-        )}
+      {overlayPlan.showUtilityIcons && activeUtilityIcons.length > 0 && (
+        <NeonMicroGraphics
+          key={`neon-${scriptPlaying ? scriptIndex : 'm'}-${activeUtilityIcons.join(',')}`}
+          utilityKinds={activeUtilityIcons}
+          shotElapsedSec={shotElapsedSec}
+        />
+      )}
 
       {overlayPlan.showHairlineStamp && activeHairlineStamp && (
         <HairlineStamp
@@ -216,6 +224,7 @@ export function ShotClockOverlayLayer({
           shotElapsedSec={shotElapsedSec}
         />
       )}
+
       {overlayPlan.showCallout && activeCallout && (
         <FloatingCalloutCard
           key={`callout-${scriptPlaying ? scriptIndex : 'm'}-${activeCallout.title}`}
@@ -231,6 +240,7 @@ export function ShotClockOverlayLayer({
           mapEvent={activeMapEvent}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
+          projectPoint={projected?.projectPct ?? null}
         />
       )}
 
@@ -249,6 +259,7 @@ export function ShotClockOverlayLayer({
           key={`paper-${scriptPlaying ? scriptIndex : 'm'}-${activePaperCard.title}`}
           card={activePaperCard}
           eraLabel={eraLabel}
+          utilityKinds={activeUtilityIcons}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
           onClose={onClosePaperCard}
@@ -299,6 +310,7 @@ export function ShotClockOverlayLayer({
         <ChatBubbleOverlay
           key={`chat-${scriptPlaying ? scriptIndex : 'm'}-${activeChatBubble.prompt}`}
           chat={activeChatBubble}
+          eraLabel={eraLabel}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />
@@ -309,6 +321,10 @@ export function ShotClockOverlayLayer({
           key={`verdict-${scriptPlaying ? scriptIndex : 'm'}-${activeVerdictCard?.title ?? activeChanceRoll?.title ?? 'v'}`}
           verdictCard={activeVerdictCard}
           roll={activeChanceRoll}
+          eraLabel={eraLabel}
+          powerVal={powerVal}
+          stabilityVal={stabilityVal}
+          utilityKinds={activeUtilityIcons}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />
@@ -347,6 +363,8 @@ export function ShotClockOverlayLayer({
           key={`split-${scriptPlaying ? scriptIndex : 'm'}-${activeSplitCompare.title}`}
           compare={activeSplitCompare}
           eraLabel={eraLabel}
+          scoreOverrides={activeShotScores}
+          utilityKinds={activeUtilityIcons}
           shotProgress={shotProgress}
           shotElapsedSec={shotElapsedSec}
         />

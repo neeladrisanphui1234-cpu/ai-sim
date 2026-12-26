@@ -453,7 +453,7 @@ export function FamiliesOverlay({
                           style={{ backgroundColor: m.color }}
                         />
                         <span className="font-[var(--font-display)] text-sm font-bold text-white whitespace-nowrap">
-                          {isReal ? 'REAL HISTORY' : m.name}
+                          {m.name}
                         </span>
                       </div>
                       <span
@@ -514,7 +514,7 @@ export function FamiliesOverlay({
                       >
                         <div className="flex items-center justify-between border-b border-slate-800 pb-1">
                           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                            {isReal ? 'REAL HISTORY (EST.)' : m.name} · Full Arc
+                            {m.name} · Full Arc
                           </span>
                           <span className="font-mono text-[9.5px] text-slate-400">Close ×</span>
                         </div>

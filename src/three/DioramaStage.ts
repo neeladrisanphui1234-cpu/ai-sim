@@ -994,6 +994,15 @@ export class DioramaStage {
   private horizonRewindElapsed = 0;
   private horizonRewindDuration = 1.6;
   private shotProgress: number | null = null;
+  private renderPaused = false;
+  private onPostRenderProjection:
+    | ((
+        projectPct: (px: number, py: number, liftY?: number) => { x: number; y: number; visible: boolean },
+        clashPoint: { x: number; y: number; visible: boolean } | null,
+      ) => void)
+    | null = null;
+  private _projTmp = new THREE.Vector3();
+  private _projClashTmp = new THREE.Vector3();
   private recordingCaptureActive = false;
   private resizeObserver: ResizeObserver | null = null;
   private hideLineupLabels = false;
@@ -1458,7 +1467,7 @@ export class DioramaStage {
 
       return {
         id: m.id,
-        name: m.id === 'real' ? 'REAL HISTORY' : m.name.toUpperCase(),
+        name: m.name.toUpperCase(),
         color: m.color,
         bar,
         cap,
@@ -1909,6 +1918,7 @@ export class DioramaStage {
     // but hide when zoomed into a single mapEvent hero slab or explicitly suppressed.
     const showArch =
       this.stageMode === 'map' &&
+      this.isolatedFactionId === null &&
       !this.mapEventFocusActive &&
       !this.hideHorizonArchOverride &&
       (this.focus === 'all' || this.horizonRewindActive);
@@ -2084,6 +2094,58 @@ export class DioramaStage {
     this.shotDurationSec = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 4;
   }
 
+  public setRenderPaused(paused: boolean): void {
+    if (this.renderPaused === paused) return;
+    this.renderPaused = paused;
+    if (!paused) {
+      // Flush accumulated wall delta so camera/scene doesn't jump on Beat B -> Beat A cut
+      this.clock.getDelta();
+    }
+  }
+
+  public setProjectedOverlayCallback(
+    cb:
+      | ((
+          projectPct: (px: number, py: number, liftY?: number) => { x: number; y: number; visible: boolean },
+          clashPoint: { x: number; y: number; visible: boolean } | null,
+        ) => void)
+      | null,
+  ): void {
+    this.onPostRenderProjection = cb;
+  }
+
+  private emitProjectedOverlay(): void {
+    if (!this.onPostRenderProjection) return;
+    this.camera.updateMatrixWorld();
+    const heroSlab = this.resolveActiveTheaterSlab();
+    const slabX = heroSlab ? heroSlab.root.position.x : 0;
+    const slabY = heroSlab ? heroSlab.root.position.y : 0;
+
+    const projectPct = (px: number, py: number, liftY = 0.34) => {
+      const lx = (Math.max(0, Math.min(100, px)) / 100 - 0.5) * 5.2;
+      const lz = (Math.max(0, Math.min(100, py)) / 100 - 0.5) * 5.4;
+      this._projTmp.set(slabX + lx, slabY + liftY, lz);
+      this._projTmp.project(this.camera);
+      return {
+        x: ((this._projTmp.x + 1) * 0.5) * 100,
+        y: ((1 - this._projTmp.y) * 0.5) * 100,
+        visible: this._projTmp.z >= -1 && this._projTmp.z <= 1,
+      };
+    };
+
+    let clashPoint: { x: number; y: number; visible: boolean } | null = null;
+    if (this.miniBattle.getAnchorWorldPos(this._projClashTmp)) {
+      this._projClashTmp.project(this.camera);
+      clashPoint = {
+        x: ((this._projClashTmp.x + 1) * 0.5) * 100,
+        y: ((1 - this._projClashTmp.y) * 0.5) * 100,
+        visible: this._projClashTmp.z >= -1 && this._projClashTmp.z <= 1,
+      };
+    }
+
+    this.onPostRenderProjection(projectPct, clashPoint);
+  }
+
   public setIsolatedFaction(factionId: string | null, isLineup: boolean): void {
     const clean =
       !isLineup &&
@@ -2094,6 +2156,7 @@ export class DioramaStage {
         ? factionId
         : null;
     this.isolatedFactionId = clean;
+    this.applyMapCameraTarget();
     this.syncAsianTheaterAnchor();
   }
 
@@ -3662,6 +3725,12 @@ export class DioramaStage {
         this.camTargetTarget.set(hx + 0.24, 0.22, -0.08);
         return;
       }
+    } else if (this.isolatedFactionId !== null) {
+      for (const s of this.slabs) {
+        const keepVisible = s.id === this.isolatedFactionId;
+        s.root.visible = keepVisible;
+        s.calloutSprite.visible = false;
+      }
     } else {
       for (const s of this.slabs) {
         s.root.visible = true;
@@ -3743,42 +3812,18 @@ export class DioramaStage {
     }
     const springFactor = easeOutBack(ctrl.springTimer);
 
-    // Single-Faction Isolation: fade non-active AI boards smoothly to opacity 0.05 (show all only in lineup/overview)
+    // Strict Single-Faction Isolation: completely hide non-active slabs (show all ONLY in lineup / multi-faction overview)
     const isIsolatedOut =
-      this.isolatedFactionId !== null && this.isolatedFactionId !== ctrl.id;
-    const targetIsoAlpha = isIsolatedOut ? 0.05 : 1.0;
-    const prevIsoAlpha =
-      typeof ctrl.root.userData.isoAlpha === 'number' ? ctrl.root.userData.isoAlpha : 1.0;
-    const nextIsoAlpha =
-      delta > 0 ? THREE.MathUtils.damp(prevIsoAlpha, targetIsoAlpha, 8.5, delta) : targetIsoAlpha;
-    if (Math.abs(nextIsoAlpha - prevIsoAlpha) > 0.002 || (isIsolatedOut && nextIsoAlpha > 0.055)) {
-      ctrl.root.userData.isoAlpha = nextIsoAlpha;
-      ctrl.root.traverse((obj) => {
-        if (obj === ctrl.calloutSprite) return;
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.material) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          if (m.userData._origOpacity === undefined) {
-            m.userData._origOpacity = m.opacity;
-            m.userData._origTransparent = m.transparent;
-          }
-          const origOp = m.userData._origOpacity as number;
-          const origTr = m.userData._origTransparent as boolean;
-          if (nextIsoAlpha < 0.99) {
-            m.transparent = true;
-            m.opacity = origOp * nextIsoAlpha;
-          } else {
-            m.transparent = origTr;
-            m.opacity = origOp;
-          }
-        }
-      });
-    } else {
-      ctrl.root.userData.isoAlpha = nextIsoAlpha;
+      this.stageMode === 'map' &&
+      this.isolatedFactionId !== null &&
+      this.isolatedFactionId !== ctrl.id;
+    ctrl.root.visible = !isIsolatedOut;
+    if (isIsolatedOut) {
+      ctrl.calloutSprite.visible = false;
+      return;
     }
 
-    // Active Speaker Lift & Spotlight Dimming (lift + ~1.06x scale on active speaker, gently dim others)
+    // Active Speaker Lift & Spotlight Dimming
     const activeSpeaker =
       this.isolatedFactionId ??
       (this.focus === 'chatgpt' ||
@@ -3788,7 +3833,7 @@ export class DioramaStage {
         ? this.focus
         : null);
     const activeSpotlight = this.spotlightOverride ?? activeSpeaker;
-    const targetDim = isIsolatedOut ? 0.05 : activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
+    const targetDim = activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
     ctrl.dimFactor = delta > 0 ? THREE.MathUtils.damp(ctrl.dimFactor, targetDim, 5.0, delta) : targetDim;
     const dim = ctrl.dimFactor;
 
@@ -3803,15 +3848,15 @@ export class DioramaStage {
     ctrl.root.position.y = Number.isFinite(ctrl.hoverLift) ? ctrl.hoverLift : 0;
     ctrl.root.scale.setScalar(Number.isFinite(ctrl.hoverScale) ? ctrl.hoverScale : 1);
 
-    // Subtle floating callout bob (reset x to anchor before screen-space collision pass)
-    ctrl.calloutSprite.visible = !this.mapEventFocusActive && !isIsolatedOut && !this.activeClashSpec;
+    // Floating callout sprite shown only on multi-slab overview (never on single-faction Beat A)
+    ctrl.calloutSprite.visible =
+      !this.mapEventFocusActive &&
+      this.isolatedFactionId === null &&
+      !this.activeClashSpec;
     ctrl.calloutSprite.position.x = 0.05;
     ctrl.calloutSprite.position.y = 2.85 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
-    (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = isIsolatedOut
-      ? 0.05
-      : activeSpotlight && activeSpotlight !== ctrl.id
-        ? 0.5
-        : 1.0;
+    (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity =
+      activeSpotlight && activeSpotlight !== ctrl.id ? 0.5 : 1.0;
 
     // Leader idle breathing & aura rotation
     ctrl.leaderGroup.position.y = 0.21 + Math.sin(elapsed * 2.1 + ctrl.root.position.x) * 0.022;
@@ -4485,6 +4530,7 @@ export class DioramaStage {
     }> = [];
 
     for (const ctrl of this.slabs) {
+      if (!ctrl.root.visible || !ctrl.calloutSprite.visible) continue;
       ctrl.calloutSprite.scale.set(ctrl.calloutBaseW, ctrl.calloutBaseH, 1);
       ctrl.root.updateMatrixWorld(true);
       ctrl.calloutSprite.getWorldPosition(this._calloutProj);
@@ -4567,7 +4613,7 @@ export class DioramaStage {
       if (this.disposed) return;
 
       try {
-        if (!this.contextLost) {
+        if (!this.contextLost && !this.renderPaused) {
           const rawDelta = this.clock.getDelta();
           const delta = Number.isFinite(rawDelta) ? Math.min(Math.max(rawDelta, 0), 0.05) : 0.016;
           const rawElapsed = this.clock.getElapsedTime();
@@ -4846,6 +4892,7 @@ export class DioramaStage {
           }
 
           this.renderScene(delta, elapsed, anyCrisis);
+          this.emitProjectedOverlay();
         }
       } catch (err) {
         console.warn('[DioramaStage] Render frame warning:', err);

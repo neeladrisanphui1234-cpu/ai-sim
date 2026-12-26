@@ -151,6 +151,14 @@ export class MiniBattleLayer {
   private readonly shimmerConeMat: THREE.MeshBasicMaterial;
   private readonly shimmerRings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }[] = [];
 
+  // 3D World-Space Yellow Target Ring + Reticle Ticks + Strike Chevrons
+  private readonly targetGroup = new THREE.Group();
+  private readonly targetRingMesh: THREE.Mesh;
+  private readonly targetRingMat: THREE.MeshBasicMaterial;
+  private readonly targetOuterMesh: THREE.Mesh;
+  private readonly targetOuterMat: THREE.MeshBasicMaterial;
+  private readonly strikeChevrons: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; offsetZ: number }[] = [];
+
   private activeClash: ClashSpec | null = null;
   private activeDomain: ClashDomain = 'land';
   private localXZ: [number, number] = [0, 0];
@@ -168,6 +176,52 @@ export class MiniBattleLayer {
     this.battleAnchor.add(this.navalGroup);
     this.battleAnchor.add(this.migrationGroup);
     this.battleAnchor.add(this.orbitalGroup);
+    this.battleAnchor.add(this.targetGroup);
+
+    // 3D Yellow Target Ring (#facc15) & Rotating Reticle Ticks
+    const tgtInnerGeo = new THREE.RingGeometry(0.48, 0.54, 40);
+    tgtInnerGeo.rotateX(-Math.PI / 2);
+    const tgtOuterGeo = new THREE.RingGeometry(0.72, 0.76, 40, 1, 0, Math.PI * 1.65);
+    tgtOuterGeo.rotateX(-Math.PI / 2);
+    this.targetRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.targetOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.targetRingMesh = new THREE.Mesh(tgtInnerGeo, this.targetRingMat);
+    this.targetRingMesh.position.y = 0.055;
+    this.targetOuterMesh = new THREE.Mesh(tgtOuterGeo, this.targetOuterMat);
+    this.targetOuterMesh.position.y = 0.06;
+    this.targetGroup.add(this.targetRingMesh, this.targetOuterMesh);
+    this.disposableGeos.push(tgtInnerGeo, tgtOuterGeo);
+    this.disposableMats.push(this.targetRingMat, this.targetOuterMat);
+
+    // 3D Strike Chevrons moving along battle frontline vector
+    const chevGeo = new THREE.ConeGeometry(0.065, 0.14, 3);
+    chevGeo.rotateZ(-Math.PI / 2);
+    chevGeo.scale(1, 0.35, 1.35);
+    this.disposableGeos.push(chevGeo);
+    for (let c = 0; c < 3; c++) {
+      const cMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.85,
+      });
+      this.disposableMats.push(cMat);
+      const cMesh = new THREE.Mesh(chevGeo, cMat);
+      cMesh.position.set(-0.4 + c * 0.32, 0.08, (c - 1) * 0.16);
+      this.landGroup.add(cMesh);
+      this.strikeChevrons.push({ mesh: cMesh, mat: cMat, phase: c * 0.33, offsetZ: (c - 1) * 0.18 });
+    }
 
     // =========================================================================
     // 1. LAND / MOUNTAIN BATTLE ASSETS (Tanks + Planes + Expanding Border)
@@ -763,12 +817,41 @@ export class MiniBattleLayer {
     return this.activeClash ? this.activeDomain : null;
   }
 
+  public getAnchorWorldPos(out: THREE.Vector3): THREE.Vector3 | null {
+    if (!this.activeClash || !this.root.visible) return null;
+    const [wx, wz] = this.getFocusWorldXZ() ?? [this.anchorSlabX, 0];
+    const wy = this.activeDomain === 'naval' ? -0.24 : 0.32;
+    return out.set(wx, wy, wz);
+  }
+
   public update(shotProgress: number, elapsedSec: number): void {
     if (!this.activeClash || !this.root.visible) return;
     const p = Math.max(0, Math.min(1, shotProgress));
     const intensity = Math.max(0.25, Math.min(1, this.activeClash.intensity ?? 0.85));
 
+    // Yellow 3D Target Ring pulse + outer reticle rotation (world-anchored)
+    this.targetGroup.visible = this.activeDomain !== 'orbital';
+    if (this.targetGroup.visible) {
+      if (this.activeDomain === 'migration') {
+        const [mx, mz] = indiaLonLatToXZ(78.2, 31.0);
+        this.targetGroup.position.set(mx, 0.29, mz);
+      } else {
+        this.targetGroup.position.set(0, 0, 0);
+      }
+      const ringPulse = 1.0 + 0.08 * Math.sin(elapsedSec * 4.5);
+      this.targetRingMesh.scale.setScalar(ringPulse);
+      this.targetRingMat.opacity = 0.72 + 0.22 * Math.sin(elapsedSec * 5.2);
+      this.targetOuterMesh.rotation.y = elapsedSec * 1.15;
+      this.targetOuterMesh.scale.setScalar(1.0 + 0.05 * Math.cos(elapsedSec * 3.8));
+    }
+
     if (this.landGroup.visible) {
+      // Strike chevrons marching across contested border
+      for (const ch of this.strikeChevrons) {
+        const cyc = (p * 1.9 + ch.phase) % 1;
+        ch.mesh.position.set(-0.7 + cyc * 1.35, 0.09, ch.offsetZ);
+        ch.mat.opacity = Math.sin(cyc * Math.PI) * 0.9;
+      }
       // Expanding territory wash & glowing frontline pushing forward with shotProgress
       const advance = p * 0.72;
       this.territoryWashMesh.scale.x = 0.55 + advance * 0.95;

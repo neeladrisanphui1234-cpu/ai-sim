@@ -196,7 +196,7 @@ export function RaceSparkline({
                 }
               />
               <span className="text-slate-200 font-semibold hidden xl:inline">
-                {isReal ? 'Real History (Est.)' : s.model.name}
+                {s.model.name}
               </span>
               <span className="text-slate-100 font-bold">
                 {s.currentAvg.toFixed(1)}

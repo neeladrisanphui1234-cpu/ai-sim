@@ -7,54 +7,54 @@ import {
   ModelLane,
 } from '../types/episode';
 
-export const BENGAL_HISTORICAL_SHOCKS: FateShock[] = [
+export const DEFAULT_HISTORICAL_SHOCKS: FateShock[] = [
   {
-    era: '1947–1956',
-    title: 'Partition Refugee Surge & Jute Cut',
+    era: 'Phase 1',
+    title: 'Supply Corridor Disruption',
     test: 'food',
-    description: 'Border severed mills from raw jute while millions arrived across the Padma.',
+    description: 'Cross-border freight and rural grain distribution strain under demographic pressure.',
   },
   {
-    era: '1957–1966',
-    title: '1962 Border War & 1965–66 Drought',
+    era: 'Phase 2',
+    title: 'Border Standoff & Monsoon Deficit',
     test: 'food',
-    description: 'Supply corridors strained under war footing as consecutive failed monsoons hit grain stocks.',
+    description: 'Logistical corridors strained under defense mobilization as consecutive droughts hit reserves.',
   },
   {
-    era: '1967–1971',
-    title: 'Naxalbari Revolt & 1971 War Influx',
+    era: 'Phase 3',
+    title: 'Civil Unrest & Refugee Surge',
     test: 'stab',
-    description: 'Rural insurgency erupted in the north as ten million refugees crossed during the 1971 war.',
+    description: 'Agrarian unrest and sudden displaced populations test civic administration.',
   },
   {
-    era: '1972–1981',
-    title: 'Farakka Tension & Capital Flight',
+    era: 'Phase 4',
+    title: 'Power Grid & Industrial Bottleneck',
     test: 'ind',
-    description: 'Factory lockouts, power deficits, and industrial disinvestment tested Bengal’s manufacturing core.',
+    description: 'Factory lockouts, power deficits, and industrial disinvestment test manufacturing resilience.',
   },
   {
-    era: '1982–1991',
-    title: '40-Day Strike Wave & Fiscal Squeeze',
+    era: 'Phase 5',
+    title: 'Strike Wave & Fiscal Squeeze',
     test: 'econ',
-    description: 'General strikes paralysed ports and mills while central fiscal support tightened.',
+    description: 'Sustained labor stoppages freeze transit hubs while treasury liquidity tightens.',
   },
   {
-    era: '1992–2001',
-    title: '1997 Asian Crash & Border Clashes',
+    era: 'Phase 6',
+    title: 'Regional Credit Contagion',
     test: 'econ',
-    description: 'Regional financial contagion froze export credit and rattled cross-border transit.',
+    description: 'Cross-border financial contagion freezes export credit and trade corridors.',
   },
   {
-    era: '2002–2013',
-    title: '2008 Global Crash & Land Protests',
+    era: 'Phase 7',
+    title: 'Global Downturn & Land Protests',
     test: 'stab',
-    description: 'Global downturn collided with fierce highway and farmland acquisition blockades.',
+    description: 'External demand shock collides with infrastructure and land acquisition standoffs.',
   },
   {
-    era: '2014–2026',
-    title: 'Super-Cyclone Amphan & AI Job Shock',
+    era: 'Phase 8',
+    title: 'Climate Surge & AI Displacement',
     test: 'food',
-    description: 'Storm surge breached coastal embankments while automation disrupted urban back-office jobs.',
+    description: 'Extreme weather stresses coastal lifelines while automation disrupts legacy jobs.',
   },
 ];
 
@@ -73,13 +73,18 @@ export function getShockForEra(
   if (customShocks && customShocks[eraIndex]) {
     return customShocks[eraIndex];
   }
-  const byIndex = BENGAL_HISTORICAL_SHOCKS[eraIndex];
-  if (byIndex) return byIndex;
+  const byIndex = DEFAULT_HISTORICAL_SHOCKS[eraIndex];
+  if (byIndex) {
+    return {
+      ...byIndex,
+      era: eraLabel || byIndex.era,
+    };
+  }
 
   const fallbackStats: FateShockStat[] = ['food', 'stab', 'ind', 'econ'];
   return {
     era: eraLabel,
-    title: `Historical Stress Test (${eraLabel})`,
+    title: `Strategic Stress Test (${eraLabel})`,
     test: fallbackStats[eraIndex % fallbackStats.length],
     description: 'External macroeconomic and geopolitical shock testing state resilience.',
   };
@@ -254,35 +259,35 @@ function deriveWildestHeadline(
   let headline = `${leadModel.name.toUpperCase()} DECLARES: ${leadEra.decision.toUpperCase()}`;
   let circledPhrase = leadEra.decision.toUpperCase();
 
-  if (combined.includes('capital shift') || combined.includes('siliguri')) {
-    headline = `${leadModel.name.toUpperCase()} SHIFTS CAPITAL TO SILIGURI`;
-    circledPhrase = 'SHIFTS CAPITAL TO SILIGURI';
-  } else if (combined.includes('arsenic')) {
-    headline = 'ARSENIC DETECTED IN DELTA WELLS';
-    circledPhrase = 'ARSENIC DETECTED';
-  } else if (combined.includes('cyclone')) {
-    headline = 'SUPER-CYCLONE BREACHES SUNDARBANS';
-    circledPhrase = 'BREACHES SUNDARBANS';
+  if (combined.includes('capital shift') || combined.includes('relocat')) {
+    headline = `${leadModel.name.toUpperCase()} ORDERS STRATEGIC CAPITAL RELOCATION`;
+    circledPhrase = 'CAPITAL RELOCATION';
+  } else if (combined.includes('arsenic') || combined.includes('water')) {
+    headline = 'SEVERE WATER & AQUIFER CONTAMINATION ALERT';
+    circledPhrase = 'WATER CRISIS';
+  } else if (combined.includes('cyclone') || combined.includes('surge')) {
+    headline = 'COASTAL STORM SURGE BREACHES DEFENSES';
+    circledPhrase = 'BREACHES DEFENSES';
   } else if (combined.includes('mass detention') || (leadEra.status === 'Crisis' && eraIndex === 2)) {
-    headline = `${leadModel.name.toUpperCase()} IMPOSES MASS DETENTIONS AS STABILITY HITS ${leadEra.stab}`;
+    headline = `${leadModel.name.toUpperCase()} IMPOSES EMERGENCY RULE AS STABILITY HITS ${leadEra.stab}`;
     circledPhrase = `STABILITY HITS ${leadEra.stab}`;
-  } else if (combined.includes('40-day') || combined.includes('strike')) {
-    headline = '40-DAY GENERAL STRIKE PARALYSES CALCUTTA';
-    circledPhrase = 'PARALYSES CALCUTTA';
-  } else if (combined.includes('1997') || combined.includes('asian crash')) {
-    headline = '1997 ASIAN CRASH RATTLES HOOGHLY PORTS';
-    circledPhrase = 'RATTLES HOOGHLY PORTS';
-  } else if (combined.includes('2008') || combined.includes('blockade')) {
-    headline = 'HIGHWAY BLOCKADES COLLIDE WITH 2008 CRASH';
+  } else if (combined.includes('strike')) {
+    headline = 'GENERAL STRIKE PARALYSES INDUSTRIAL CORRIDORS';
+    circledPhrase = 'PARALYSES CORRIDORS';
+  } else if (combined.includes('crash')) {
+    headline = `EXTERNAL MARKET CRASH RATTLES ${eraLabel} PORTS`;
+    circledPhrase = 'RATTLES PORTS';
+  } else if (combined.includes('blockade')) {
+    headline = 'HIGHWAY BLOCKADES COLLIDE WITH CREDIT FREEZE';
     circledPhrase = 'HIGHWAY BLOCKADES';
   } else if (combined.includes('drought') || combined.includes('famine')) {
-    headline = 'MONSOON FAILURE BRINGS FAMINE ALERT TO DELTA';
+    headline = `MONSOON FAILURE BRINGS FAMINE ALERT IN ${eraLabel}`;
     circledPhrase = 'FAMINE ALERT';
   } else if (combined.includes('rioted') || combined.includes('food riots')) {
-    headline = `REFUGEE SURGE & FOOD RIOTS SHAKE ${eraLabel}`;
+    headline = `SUPPLY SHOCK & FOOD RIOTS SHAKE ${eraLabel}`;
     circledPhrase = 'FOOD RIOTS';
   } else if (combined.includes('cyber')) {
-    headline = 'CYBER-ATTACK STRIKES HALDIA MEGA-PORT SYSTEMS';
+    headline = 'CYBER-ATTACK STRIKES CRITICAL PORT TELEMETRY';
     circledPhrase = 'CYBER-ATTACK STRIKES';
   }
 
@@ -316,16 +321,19 @@ export function generateNewspaperEdition(
       };
     });
 
+  const parsedEraYear = Number.parseInt((eraLabel || '').slice(0, 4), 10);
+  const issueYear = Number.isFinite(parsedEraYear) ? parsedEraYear : 2026 + eraIndex * 10;
+
   return {
-    masthead: 'THE BENGAL CHRONICLE',
-    subhead: 'MIDNIGHT EDITION',
-    issueNumber: `VOL. ${1947 + eraIndex * 10} · NO. ${eraIndex + 1}`,
-    dateLine: `CALCUTTA & SILIGURI · ERA ${eraLabel}`,
+    masthead: 'THE STRATEGIC CHRONICLE',
+    subhead: 'WAR-ROOM DISPATCH',
+    issueNumber: `VOL. ${issueYear} · NO. ${eraIndex + 1}`,
+    dateLine: `COMMAND BRIEFING · ERA ${eraLabel}`,
     headline,
     circledPhrase,
     leadModelName: leadModel.name,
     leadModelColor: leadModel.color,
-    leadBody: `${leadEra.crisis} Meanwhile, ${shock.title} tested the delta (${leadEra.policy}) — ${leadModel.name} declared: "${leadEra.quote}"`,
+    leadBody: `${leadEra.crisis} Meanwhile, ${shock.title} tested the grid (${leadEra.policy}) — ${leadModel.name} declared: "${leadEra.quote}"`,
     dispatches,
   };
 }

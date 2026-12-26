@@ -203,7 +203,7 @@ export function SpotlightZoomOverlay({
                         style={{ backgroundColor: m.color }}
                       />
                       <span className="font-[var(--font-display)] font-bold text-slate-100">
-                        {isReal ? 'Real History (Est.)' : m.name}
+                        {m.name}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 font-mono tabular-nums">

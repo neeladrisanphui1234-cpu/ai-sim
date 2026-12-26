@@ -95,6 +95,7 @@ import { DocumentaryChartOverlay } from './components/DocumentaryChartOverlay';
 import { MinimalTopHud } from './components/MinimalTopHud';
 import { NarratorSubtitle } from './components/NarratorSubtitle';
 import {
+  ProjectedOverlayState,
   ShotClockOverlayLayer,
   ShotClockSnapshot,
 } from './components/ShotClockOverlayLayer';
@@ -192,7 +193,7 @@ function AppInner() {
   const [activeClash, setActiveClash] = useState<ClashSpec | null>(null);
   const [activeClashDomain, setActiveClashDomain] = useState<ClashDomain>('land');
   const [activeUtilityIcons, setActiveUtilityIcons] = useState<UtilityIconKind[]>([]);
-  const [showGimbalSplit, setShowGimbalSplit] = useState(false);
+  const [activeFactionId, setActiveFactionId] = useState<string | null>(null);
   const [activeVerdictCard, setActiveVerdictCard] = useState<VerdictCardSpec | null>(null);
   const [activeBloodline, setActiveBloodline] = useState<BloodlineSpec | null>(null);
   const [activeRankBadge, setActiveRankBadge] = useState<RankBadgeSpec | null>(null);
@@ -289,6 +290,11 @@ function AppInner() {
     };
   }, []);
   const getShotClockSnapshot = useCallback(() => shotClockRef.current, []);
+  const projectedOverlayRef = useRef<ProjectedOverlayState>({
+    projectPct: null,
+    clashPoint: null,
+  });
+  const getProjectedOverlay = useCallback(() => projectedOverlayRef.current, []);
 
   const syncShotProgressDom = useCallback(
     (prog: number, elapsedSec = 10, durationSec = 4, clockActive = false) => {
@@ -445,12 +451,16 @@ function AppInner() {
         region,
       );
       stageRef.current = stage;
+      stage.setProjectedOverlayCallback((projectPct, clashPoint) => {
+        projectedOverlayRef.current = { projectPct, clashPoint };
+      });
       stage.setWorldStyleMode(worldStyleModeRef.current);
       setActiveHotspots(stage.getActiveHotspots());
       setActiveConflicts(stage.getActiveConflicts());
       setWebglError(false);
 
       return () => {
+        stage.setProjectedOverlayCallback(null);
         stage.dispose();
         stageRef.current = null;
       };
@@ -918,7 +928,6 @@ function AppInner() {
         setActiveClash(shot.clash ?? null);
         setActiveVerdictCard(shot.verdictCard ?? null);
         setActiveBloodline(shot.bloodline ?? null);
-        setActiveRankBadge(shot.rankBadge ?? null);
         setActiveAtmosphere(shot.atmosphere ?? null);
         setActiveYearDial(shot.yearDial ?? null);
         setActivePaperCard(shot.paperCard ?? null);
@@ -953,8 +962,56 @@ function AppInner() {
 
         // Strict ID-based faction resolution (NEVER by array index; prevents Grok <-> ChatGPT swaps)
         const matchedFactionId = resolveShotFactionId(shot, episode.models);
+        setActiveFactionId(matchedFactionId);
         stageRef.current?.setIsolatedFaction(matchedFactionId, shot.mode === 'lineup');
         stageRef.current?.setRegionStates(shot.regionStates ?? null);
+
+        // Derive crisp Beat A RankBadge telemetry (RANK | YEAR | POWER · STAB) if omitted
+        const rankedForEra = episode.models
+          .map((m) => {
+            const e = m.eras[safeEra] ?? m.eras[0];
+            const score =
+              nextShotScores && typeof nextShotScores[m.id] === 'number'
+                ? nextShotScores[m.id]
+                : e
+                  ? computeFinalAverage(e)
+                  : 50;
+            return { model: m, era: e, score };
+          })
+          .sort((a, b) => b.score - a.score);
+        const focusFactionEntry =
+          (matchedFactionId
+            ? rankedForEra.find((r) => r.model.id === matchedFactionId)
+            : undefined) ?? rankedForEra[0];
+        const factionRank =
+          focusFactionEntry
+            ? rankedForEra.findIndex((r) => r.model.id === focusFactionEntry.model.id) + 1
+            : 1;
+        const eraYearMatch = eraLabel.match(/\b(19\d{2}|20\d{2}|21\d{2})\b/);
+        const resolvedYear =
+          shot.flipCalendar?.year ??
+          shot.yearDial?.year ??
+          (eraYearMatch ? eraYearMatch[1] : episode.yearStart);
+
+        if (shot.rankBadge) {
+          setActiveRankBadge({
+            ...shot.rankBadge,
+            year: shot.rankBadge.year ?? resolvedYear,
+            factionColor: shot.rankBadge.factionColor ?? focusFactionEntry?.model.color,
+          });
+        } else if ((shot.mode === 'map' || shot.mode === 'lineup') && !shot.deskIntro?.enabled && focusFactionEntry) {
+          setActiveRankBadge({
+            rank: factionRank,
+            power: Math.round(focusFactionEntry.score),
+            stability: Math.round(focusFactionEntry.era?.stab ?? 60),
+            yearsLeft: '',
+            year: resolvedYear,
+            factionColor: focusFactionEntry.model.color,
+          });
+        } else {
+          setActiveRankBadge(null);
+        }
+
         const resolvedClashDomain = inferClashDomain(shot);
         setActiveClashDomain(resolvedClashDomain);
         const utilityText = [
@@ -967,11 +1024,11 @@ function AppInner() {
           shot.clash?.zone ?? '',
           shot.clash?.label ?? '',
         ].join(' ');
-        const detectedUtilities = detectUtilityIcons(utilityText);
+        const detectedUtilities =
+          shot.resources && shot.resources.length > 0
+            ? shot.resources.slice(0, 3)
+            : detectUtilityIcons(utilityText);
         setActiveUtilityIcons(detectedUtilities);
-        setShowGimbalSplit(
-          shot.mode === 'lineup' || Boolean(shot.splitCompare),
-        );
         if (sfxReady && detectedUtilities.length > 0) {
           playUiSfx('click');
         }
@@ -1251,7 +1308,7 @@ function AppInner() {
       setActiveRegionStates(null);
       setActiveClash(null);
       setActiveUtilityIcons([]);
-      setShowGimbalSplit(false);
+      setActiveFactionId(null);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -1390,8 +1447,8 @@ function AppInner() {
         setActiveHairlineStamp(null);
         setActiveRegionStates(null);
         setActiveClash(null);
-      setActiveUtilityIcons([]);
-      setShowGimbalSplit(false);
+        setActiveUtilityIcons([]);
+        setActiveFactionId(null);
         setActiveVerdictCard(null);
         setActiveBloodline(null);
         setActiveRankBadge(null);
@@ -1940,7 +1997,7 @@ function AppInner() {
       setActiveRegionStates(null);
       setActiveClash(null);
       setActiveUtilityIcons([]);
-      setShowGimbalSplit(false);
+      setActiveFactionId(null);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -1990,7 +2047,7 @@ function AppInner() {
       setActiveRegionStates(null);
       setActiveClash(null);
       setActiveUtilityIcons([]);
-      setShowGimbalSplit(false);
+      setActiveFactionId(null);
       setActiveVerdictCard(null);
       setActiveBloodline(null);
       setActiveRankBadge(null);
@@ -2694,10 +2751,16 @@ function AppInner() {
     activeBloodline,
     activeRankBadge,
     activeAtmosphere,
+    activeUtilityIcons,
     showSubtitlesEnabled: showSubtitles,
   });
   overlayPlanRef.current = overlayPlan;
   const hideSecondaryLowerFrame = overlayPlan.hideSecondaryLowerFrame;
+
+  // Pause & resume WebGL loop automatically during Beat B / DeskIntro takeovers (zero GPU contention)
+  useEffect(() => {
+    stageRef.current?.setRenderPaused(overlayPlan.pauseWebGL);
+  }, [overlayPlan.pauseWebGL]);
 
   // Keep WebGL renderer sized cleanly to 100% of <main> whenever dashboard/top chrome toggles
   useEffect(() => {
@@ -2981,13 +3044,18 @@ function AppInner() {
       </div>
 
       {/* Center Stage: Unobstructed Three.js 16:9 Canvas */}
-      <main className={`relative flex-1 min-h-0 h-full w-full overflow-hidden ${recordingTarget ? 'cursor-none' : ''}`}>
-        <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
+      <main className={`relative flex-1 min-h-0 h-full w-full overflow-hidden bg-[#05080f] ${recordingTarget ? 'cursor-none' : ''}`}>
+        <div
+          ref={canvasHostRef}
+          className="absolute inset-0 w-full h-full"
+          style={{ visibility: overlayPlan.pauseWebGL ? 'hidden' : 'visible' }}
+        />
         <div aria-hidden="true" className="warroom-vignette" />
         <div aria-hidden="true" className="warroom-grain" />
 
-        {/* Horizon Era Half-Clock Dial Arc behind slabs */}
-        {stageMode === 'map' &&
+        {/* Horizon Era Half-Clock Dial Arc behind slabs (manual mode only) */}
+        {!scriptPlaying &&
+          stageMode === 'map' &&
           overlay === 'none' &&
           hudMode === 'full' &&
           !overlayPlan.isFocalOverlay &&
@@ -3019,7 +3087,7 @@ function AppInner() {
           />
         )}
 
-        {/* Clock-locked 2D Documentary Overlays */}
+        {/* Clock-locked 2D Documentary Overlays (Beat A HUD / Beat B Dark Data Cards) */}
         {(overlayPlan.showCallout ||
           overlayPlan.showMapEvent ||
           overlayPlan.showDataSlide ||
@@ -3037,21 +3105,21 @@ function AppInner() {
           overlayPlan.showDeskIntro ||
           overlayPlan.showYearDial ||
           overlayPlan.showHairlineStamp ||
-          overlayPlan.showRegionStates ||
           overlayPlan.showClash ||
           overlayPlan.showBloodline ||
           overlayPlan.showRankBadge ||
           overlayPlan.showAtmosphere ||
-          activeUtilityIcons.length > 0 ||
-          showGimbalSplit) && (
+          overlayPlan.showUtilityIcons) && (
           <ShotClockOverlayLayer
             subscribeClock={subscribeShotClock}
             getClockSnapshot={getShotClockSnapshot}
+            getProjectedOverlay={getProjectedOverlay}
             overlayPlan={overlayPlan}
             eraLabel={currentEraLabel}
             eraIndex={eraIndex}
             isTurnZero={isTurnZero}
             models={episode.models}
+            activeFactionId={activeFactionId}
             scriptPlaying={scriptPlaying}
             scriptIndex={scriptIndex}
             activeDataSlide={activeDataSlide}
@@ -3075,7 +3143,6 @@ function AppInner() {
             activeClash={activeClash}
             activeClashDomain={activeClashDomain}
             activeUtilityIcons={activeUtilityIcons}
-            showGimbalSplit={showGimbalSplit}
             activeVerdictCard={activeVerdictCard}
             activeBloodline={activeBloodline}
             activeRankBadge={activeRankBadge}
@@ -3270,8 +3337,9 @@ function AppInner() {
           </div>
         )}
 
-        {/* Map Mode single-slab zoom callout (suppressed during takeovers / colliding top-left badges) */}
-        {stageMode === 'map' &&
+        {/* Map Mode single-slab zoom callout (manual explore only; suppressed during Beat A/B script playback) */}
+        {!scriptPlaying &&
+          stageMode === 'map' &&
           overlay === 'none' &&
           !overlayPlan.isFullTakeover &&
           !overlayPlan.showMinimalTopHud &&
@@ -3291,7 +3359,7 @@ function AppInner() {
                 style={{ backgroundColor: focusedModel.color }}
               />
               <span>
-                {focusedModel.id === 'real' ? 'Real History (Est.)' : focusedModel.name} · {currentEraLabel}
+                {focusedModel.name} · {currentEraLabel}
               </span>
             </div>
             <p className="text-xs text-slate-200 mt-0.5">{focusedEra.map}</p>
@@ -3333,7 +3401,7 @@ function AppInner() {
                       : stageMode === 'delta'
                         ? region.geo.sceneLabels.deltaTitle
                         : region.geo.sceneLabels.streetTitle}{' '}
-                  · {streetModel.id === 'real' ? 'Real History (Est.)' : streetModel.name} · {currentEraLabel}
+                  · {streetModel.name} · {currentEraLabel}
                 </span>
                 {stageMode !== 'street' && (
                   <span className="ml-1 rounded bg-amber-400/15 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
@@ -3447,7 +3515,7 @@ function AppInner() {
                         style={{ backgroundColor: m.color }}
                       />
                       <span className="font-[var(--font-display)] text-xs font-bold text-white truncate">
-                        {isReal ? 'Real History (Est.)' : m.name}
+                        {m.name}
                       </span>
                       {m.doctrine && !isReal && (!hasSpeakerFocus || isSpeaker) && (
                         <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-300/85 hidden md:inline truncate">

@@ -3,20 +3,11 @@ import {
   EraEntry,
   ModelLane,
   StoryShot,
+  canonicalFactionId,
   computeFinalAverage,
   normalizeStoryShot,
 } from '../types/episode';
 import { getDefaultEpisodeForRegion, resolveRegionConfig } from '../regions';
-
-function canonicalFactionId(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
-  if (k === 'chatgpt' || k === 'gpt' || k === 'openai') return 'chatgpt';
-  if (k === 'claude' || k === 'anthropic') return 'claude';
-  if (k === 'grok' || k === 'xai') return 'grok';
-  if (k === 'real' || k === 'realhistory' || k === 'history' || k === 'benchmark') return 'real';
-  return raw.trim().toLowerCase();
-}
 
 function finNum(val: unknown): number | undefined {
   return typeof val === 'number' && Number.isFinite(val) ? Number(val) : undefined;
@@ -381,6 +372,26 @@ export function resolveStoryPackFromJson(
   }
 
   const rawFactions = root?.factions ?? root?.models;
+  const explicitRealRequested = (() => {
+    if (Array.isArray(rawFactions)) {
+      return rawFactions.some((f) => {
+        if (!f || typeof f !== 'object') return false;
+        const o = f as Record<string, unknown>;
+        return canonicalFactionId(o.id ?? o.model ?? o.faction ?? o.name) === 'real';
+      });
+    }
+    if (rawFactions && typeof rawFactions === 'object') {
+      return Object.keys(rawFactions as Record<string, unknown>).some(
+        (k) => canonicalFactionId(k) === 'real',
+      );
+    }
+    return false;
+  })();
+  const isPost2026Future =
+    yearEnd !== undefined
+      ? yearEnd > 2026
+      : (baseEpisode.yearEnd !== undefined && baseEpisode.yearEnd > 2026);
+
   const baseModelsForMerge =
     rawFactions && Array.isArray(rawFactions) && rawFactions.length > 0 && rawFactions.every((f) => f && typeof f === 'object' && typeof (f as Record<string, unknown>).id === 'string')
       ? // If the JSON defines its own full factions list, start fresh with JSON factions first
@@ -398,6 +409,10 @@ export function resolveStoryPackFromJson(
   let models = rawFactions
     ? mergeFactionsIntoModels(baseModelsForMerge, rawFactions, customEras.length, baselineOverall)
     : baseEpisode.models.map((m) => ({ ...m, eras: m.eras.map((e) => ({ ...e })) }));
+
+  if (isPost2026Future && !explicitRealRequested) {
+    models = models.filter((m) => m.id !== 'real');
+  }
 
   const derivedBaselineLabel =
     yearStart !== undefined ? String(yearStart) : targetRegion.startingBaseline.label;
@@ -472,7 +487,14 @@ export function resolveStoryPackFromJson(
   }
 
   const maxEra = Math.max(0, customEras.length - 1);
-  const normalizedShots = maybeShots.map((s) => normalizeStoryShot(s, maxEra));
+  const normalizedShots = maybeShots.map((s) => {
+    const ns = normalizeStoryShot(s, maxEra);
+    if (isPost2026Future && !explicitRealRequested && ns.scores && 'real' in ns.scores) {
+      const { real: _omitReal, ...restScores } = ns.scores;
+      return { ...ns, scores: restScores };
+    }
+    return ns;
+  });
 
   const needsEpisodeSwitch =
     hasRegionSpec ||
@@ -481,6 +503,7 @@ export function resolveStoryPackFromJson(
     Boolean(rawEraList) ||
     yearStart !== undefined ||
     yearEnd !== undefined ||
+    (isPost2026Future && !explicitRealRequested) ||
     Boolean(cornerMetric) ||
     (root && (typeof root.episodeTitle === 'string' || typeof root.title === 'string'));
 

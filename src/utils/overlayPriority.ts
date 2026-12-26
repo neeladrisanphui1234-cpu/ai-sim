@@ -22,6 +22,7 @@ import {
   PaperCardSpec,
   RankBadgeSpec,
   RegionStatesSpec,
+  ResourceUtilityKind,
   SlamStampSpec,
   SplitCompareSpec,
   SpotlightMetric,
@@ -32,23 +33,24 @@ import {
 } from '../types/episode';
 
 /**
- * Explicit primary focal-card priority order (strictly at most ONE active at once):
- *   0. deskIntro    (DeskIntroOverlay — full-screen cold-open takeover)
- *   1. yearDial     (YearDialWipe — full-screen takeover)
- *   2. dataSlide    (DataSlideOverlay — full-screen takeover)
- *   3. scoreboard   (CompactScoreboard — full-screen takeover)
- *   4. splitCompare (SplitCompareOverlay — full focal 3-column comparison)
- *   5. cutawayPlate (CutawayPlateOverlay — full-bleed comic cutaway plate)
- *   6. chanceRoll   (ChanceRollOverlay — primary interactive popup)
- *   7. paperCard    (PaperCardOverlay; variant === 'report_card' is also a full-screen takeover)
- *   8. headlineCard (HeadlineCardOverlay — vintage newspaper front-page card)
- *   9. forkCue      (ForkCueOverlay — interactive historical pivot card)
- *  10. cutscene     (SilhouetteCutscene — narrative cutscene card)
- *  11. chatBubble   (ChatBubbleOverlay — interactive SMS dialogue popup)
- *  12. spotlight    (SpotlightZoomOverlay — metric spotlight focus)
- *  13. chart        (DocumentaryChartOverlay — 16:9 chart card)
- *  14. callout      (FloatingCalloutCard — micro-character margin tooltip)
- *  15. arcGauge     (ArcGaugeOverlay — corner SVG gauge)
+ * Explicit Beat A vs Beat B Cinema Priority Engine:
+ *   0. deskIntro    (Cold-Open Interactive Desktop Takeover)
+ *   1. yearDial     (Beat B — Chapter Dial Wipe)
+ *   2. dataSlide    (Beat B — Full-Screen Data Slide)
+ *   3. scoreboard   (Beat B — Compact Standing Card)
+ *   4. splitCompare (Beat B — 3-Column Ideology Comparison)
+ *   5. cutawayPlate (Beat B — Graphic-Novel Plate)
+ *   6. chanceRoll   (Beat B — Decision Verdict Card)
+ *   7. paperCard    (Beat B — Archival Field Dossier)
+ *   8. headlineCard (Beat B — Front-Page Dispatch)
+ *   9. chatBubble   (Beat B — War-Room Dispatch Console)
+ *  10. bloodline    (Beat B — Human Lineage Portrait)
+ *  11. forkCue      (Beat B — Historical Fork Card)
+ *  12. cutscene     (Beat B — Editorial Cutscene)
+ *  13. spotlight    (Beat B — Metric Spotlight)
+ *  14. chart        (Beat B — Documentary Chart)
+ *  15. callout      (Beat A/Ambient — Micro Callout)
+ *  16. arcGauge     (Beat A/Ambient — Corner Arc Gauge)
  */
 export type PrimaryOverlayKind =
   | 'deskIntro'
@@ -60,14 +62,17 @@ export type PrimaryOverlayKind =
   | 'chanceRoll'
   | 'paperCard'
   | 'headlineCard'
+  | 'chatBubble'
+  | 'bloodline'
   | 'forkCue'
   | 'cutscene'
-  | 'chatBubble'
   | 'spotlight'
   | 'chart'
   | 'callout'
   | 'arcGauge'
   | 'none';
+
+export type CinemaBeatMode = 'intro' | 'beat_a' | 'beat_b';
 
 export interface OverlayPriorityInput {
   overlay: OverlayType;
@@ -103,10 +108,13 @@ export interface OverlayPriorityInput {
   activeBloodline?: BloodlineSpec | null;
   activeRankBadge?: RankBadgeSpec | null;
   activeAtmosphere?: AtmosphereMode | null;
+  activeUtilityIcons?: ResourceUtilityKind[];
   showSubtitlesEnabled?: boolean;
 }
 
 export interface OverlayVisibilityPlan {
+  beatMode: CinemaBeatMode;
+  pauseWebGL: boolean;
   primaryKind: PrimaryOverlayKind;
   isFullTakeover: boolean;
   isFocalOverlay: boolean;
@@ -122,6 +130,7 @@ export interface OverlayVisibilityPlan {
   showForkCue: boolean;
   showCutscene: boolean;
   showChatBubble: boolean;
+  showBloodline: boolean;
   showSpotlight: boolean;
   showChart: boolean;
   showCallout: boolean;
@@ -137,9 +146,9 @@ export interface OverlayVisibilityPlan {
   showHairlineStamp: boolean;
   showRegionStates: boolean;
   showClash: boolean;
-  showBloodline: boolean;
   showRankBadge: boolean;
   showAtmosphere: boolean;
+  showUtilityIcons: boolean;
   hideSecondaryLowerFrame: boolean;
 }
 
@@ -157,9 +166,10 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     stageClear && Boolean(input.activeVerdictCard || input.activeChanceRoll);
   const hasPaperCard = stageClear && Boolean(input.activePaperCard);
   const hasHeadlineCard = stageClear && Boolean(input.activeHeadlineCard) && textGate;
+  const hasChatBubble = stageClear && Boolean(input.activeChatBubble) && textGate;
+  const hasBloodline = stageClear && Boolean(input.activeBloodline) && textGate;
   const hasForkCue = stageClear && Boolean(input.activeForkCue) && textGate;
   const hasCutscene = stageClear && Boolean(input.activeCutscene) && textGate;
-  const hasChatBubble = stageClear && Boolean(input.activeChatBubble) && textGate;
   const hasSpotlight = stageClear && Boolean(input.activeSpotlightMetric) && textGate;
   const hasChart =
     stageClear &&
@@ -179,13 +189,48 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   else if (hasChanceRoll) primaryKind = 'chanceRoll';
   else if (hasPaperCard) primaryKind = 'paperCard';
   else if (hasHeadlineCard) primaryKind = 'headlineCard';
+  else if (hasChatBubble) primaryKind = 'chatBubble';
+  else if (hasBloodline) primaryKind = 'bloodline';
   else if (hasForkCue) primaryKind = 'forkCue';
   else if (hasCutscene) primaryKind = 'cutscene';
-  else if (hasChatBubble) primaryKind = 'chatBubble';
   else if (hasSpotlight) primaryKind = 'spotlight';
   else if (hasChart) primaryKind = 'chart';
   else if (hasCallout) primaryKind = 'callout';
   else if (hasArcGauge) primaryKind = 'arcGauge';
+
+  const isLegacyOverlayTakeover =
+    input.overlay === 'families' ||
+    input.overlay === 'coldOpen' ||
+    input.overlay === 'newspaper' ||
+    input.overlay === 'rawQuote' ||
+    input.overlay === 'reportCard' ||
+    input.overlay === 'fateRoll';
+
+  const isBeatBPrimary =
+    primaryKind === 'yearDial' ||
+    primaryKind === 'dataSlide' ||
+    primaryKind === 'scoreboard' ||
+    primaryKind === 'splitCompare' ||
+    primaryKind === 'cutawayPlate' ||
+    primaryKind === 'chanceRoll' ||
+    primaryKind === 'paperCard' ||
+    primaryKind === 'headlineCard' ||
+    primaryKind === 'chatBubble' ||
+    primaryKind === 'bloodline' ||
+    primaryKind === 'forkCue' ||
+    primaryKind === 'cutscene' ||
+    primaryKind === 'spotlight' ||
+    primaryKind === 'chart';
+
+  const beatMode: CinemaBeatMode =
+    primaryKind === 'deskIntro'
+      ? 'intro'
+      : isBeatBPrimary || isLegacyOverlayTakeover
+        ? 'beat_b'
+        : 'beat_a';
+
+  // Pause & hide Three.js WebGL stage whenever Intro or Beat B opaque card owns the screen
+  const pauseWebGL = beatMode !== 'beat_a';
 
   const isFullTakeover =
     primaryKind === 'deskIntro' ||
@@ -203,28 +248,23 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const showChanceRoll = primaryKind === 'chanceRoll';
   const showPaperCard = primaryKind === 'paperCard';
   const showHeadlineCard = primaryKind === 'headlineCard';
+  const showChatBubble = primaryKind === 'chatBubble';
+  const showBloodline = primaryKind === 'bloodline';
   const showForkCue = primaryKind === 'forkCue';
   const showCutscene = primaryKind === 'cutscene';
-  const showChatBubble = primaryKind === 'chatBubble';
   const showSpotlight = primaryKind === 'spotlight';
   const showChart = primaryKind === 'chart';
-  const showCallout = primaryKind === 'callout';
-  const showArcGauge = primaryKind === 'arcGauge';
+  const showCallout = beatMode === 'beat_a' && !input.scriptPlaying && primaryKind === 'callout';
+  const showArcGauge = beatMode === 'beat_a' && !input.scriptPlaying && primaryKind === 'arcGauge';
 
-  const isFocalOverlay = isFullTakeover || showSplitCompare || showCutawayPlate;
+  const isFocalOverlay = isFullTakeover || showSplitCompare || showCutawayPlate || beatMode === 'beat_b';
 
-  // Offices mode: suppress narrator subtitle whenever office quote boxes are visible
   const showOfficeQuoteBoxes =
+    beatMode === 'beat_a' &&
     input.stageMode === 'offices' &&
     !isFocalOverlay &&
-    !showChanceRoll &&
-    !showPaperCard &&
-    !showHeadlineCard &&
-    !showChatBubble &&
     (!input.scriptPlaying || !input.scriptCaption);
 
-  // Hide narrator subtitle during full-screen takeovers, active ChatBubble, or visible office quote boxes;
-  // cutawayPlate & splitCompare coordinate cleanly with narrator subtitles at bottom margin.
   const showSubtitle =
     stageClear &&
     (input.showSubtitlesEnabled !== false) &&
@@ -233,17 +273,27 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     !showOfficeQuoteBoxes &&
     !showChatBubble;
 
-  // Ambient corner badges & momentary stamps may sit alongside primary 3D shots
-  // (never collide with full-screen/focal beats YearDialWipe, DataSlideOverlay, CompactScoreboard, report_card, SplitCompare, CutawayPlate)
-  const showClash = stageClear && !isFocalOverlay && Boolean(input.activeClash);
-  const ambientAllowed = stageClear && !isFocalOverlay && !showClash;
+  // Beat A HUD: ultra-minimal top-center RankBadge pill + corner HairlineStamp + world-projected Clash / MapEvent
+  const isBeatA = beatMode === 'beat_a' && stageClear;
+  const showClash = isBeatA && Boolean(input.activeClash);
+  const showMapEvent =
+    isBeatA &&
+    !showClash &&
+    (input.stageMode === 'map' || input.stageMode === 'lineup') &&
+    Boolean(input.activeMapEvent && input.activeMapEvent.events.length > 0);
+  const showRankBadge = isBeatA && Boolean(input.activeRankBadge);
+  const showHairlineStamp = isBeatA && Boolean(input.activeHairlineStamp);
+
+  // Eliminate 2D flat polygon sticker overlay; 3D AsianTheater handles territory shading in world space
+  const showRegionStates = false;
+
+  // Secondary/ambient widgets suppressed during Beat A script playback so the 3D scene stays pristine
+  const ambientAllowed = isBeatA && !input.scriptPlaying && !showClash;
   const showMinimalTopHud =
     ambientAllowed && input.hudMode === 'minimal' && input.stageMode !== 'offices';
   const showFlipCalendar = ambientAllowed && Boolean(input.activeFlipCalendar);
   const showOdometer = ambientAllowed && Boolean(input.activeOdometer);
 
-  // Prevent FlipCalendar & Odometer from stacking on the same top-left corner,
-  // and keep Odometer out of bottom-left when NarratorSubtitle is shown.
   const flipPos = input.activeFlipCalendar?.position ?? 'top-left';
   let odometerPosition: OdometerBadgeSpec['position'] =
     input.activeOdometer?.position ?? 'top-right';
@@ -255,62 +305,27 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   }
 
   const showSlamStamp =
-    stageClear &&
-    !showDeskIntro &&
-    !showYearDial &&
-    !showDataSlide &&
-    !showCutawayPlate &&
-    !showSplitCompare &&
-    Boolean(input.activeSlamStamp);
-  const showMapEvent =
-    stageClear &&
-    !isFocalOverlay &&
-    !showClash &&
-    (input.stageMode === 'map' || input.stageMode === 'lineup') &&
-    Boolean(input.activeMapEvent && input.activeMapEvent.events.length > 0);
-  const showHairlineStamp =
-    stageClear && !showDeskIntro && !showYearDial && Boolean(input.activeHairlineStamp);
-  const showRegionStates =
-    stageClear &&
-    !isFocalOverlay &&
-    !showClash &&
-    (input.stageMode === 'map' || input.stageMode === 'lineup' || input.stageMode === 'world') &&
-    Boolean(input.activeRegionStates && Object.keys(input.activeRegionStates).length > 0);
-  const showBloodline =
-    stageClear &&
-    !isFocalOverlay &&
-    !showChatBubble &&
-    !showYearDial &&
-    Boolean(input.activeBloodline);
-  const showRankBadge =
-    stageClear &&
-    !isFocalOverlay &&
-    !showDeskIntro &&
-    !showYearDial &&
-    Boolean(input.activeRankBadge);
+    beatMode === 'beat_a' && stageClear && Boolean(input.activeSlamStamp);
   const showAtmosphere =
-    stageClear &&
-    Boolean(input.activeAtmosphere && input.activeAtmosphere !== 'clean');
+    isBeatA && Boolean(input.activeAtmosphere && input.activeAtmosphere !== 'clean');
 
-  const isLegacyOverlayTakeover =
-    input.overlay === 'families' ||
-    input.overlay === 'coldOpen' ||
-    input.overlay === 'newspaper' ||
-    input.overlay === 'rawQuote' ||
-    input.overlay === 'reportCard';
+  // 1 -> 2 -> 3 Resource Shut-Off Icons live strictly on Beat B
+  const inlineResourceCards = showChanceRoll || showSplitCompare || showPaperCard;
+  const showUtilityIcons =
+    beatMode === 'beat_b' &&
+    !inlineResourceCards &&
+    Boolean(input.activeUtilityIcons && input.activeUtilityIcons.length > 0);
 
   const hideSecondaryLowerFrame =
     input.stageMode === 'offices' ||
+    beatMode !== 'beat_a' ||
     isFocalOverlay ||
     isLegacyOverlayTakeover ||
-    showForkCue ||
-    showCutscene ||
-    showSpotlight ||
-    showChanceRoll ||
-    showPaperCard ||
-    showHeadlineCard;
+    input.scriptPlaying;
 
   return {
+    beatMode,
+    pauseWebGL,
     primaryKind,
     isFullTakeover,
     isFocalOverlay,
@@ -326,6 +341,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     showForkCue,
     showCutscene,
     showChatBubble,
+    showBloodline,
     showSpotlight,
     showChart,
     showCallout,
@@ -341,9 +357,9 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
     showHairlineStamp,
     showRegionStates,
     showClash,
-    showBloodline,
     showRankBadge,
     showAtmosphere,
+    showUtilityIcons,
     hideSecondaryLowerFrame,
   };
 }

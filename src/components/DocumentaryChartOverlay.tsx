@@ -399,7 +399,7 @@ export function DocumentaryChartOverlay({
                           fontWeight="bold"
                           fontFamily="monospace"
                         >
-                          {isReal ? 'Real History (Est.)' : m.name} {last.avg.toFixed(1)}
+                          {m.name} {last.avg.toFixed(1)}
                         </text>
                       </>
                     )}

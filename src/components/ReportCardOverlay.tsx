@@ -199,7 +199,7 @@ export function ReportCardOverlay({
                           />
                           <div>
                             <div className="font-[var(--font-display)] text-sm font-bold text-[#12141a]">
-                              {isReal ? 'Real History (Est.)' : model.name}
+                              {model.name}
                             </div>
                             <div className="text-xs text-[#6b655a]">
                               {model.doctrine ? `${model.doctrine} · ${model.archetype}` : model.archetype}
@@ -264,7 +264,7 @@ export function ReportCardOverlay({
                           }
                         />
                         <span className="font-[var(--font-display)] text-base font-bold text-[#12141a]">
-                          {isReal ? 'Real History (Est.)' : model.name}
+                          {model.name}
                         </span>
                       </div>
                       <span

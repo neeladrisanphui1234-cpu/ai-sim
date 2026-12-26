@@ -3,21 +3,29 @@ import { clamp01, easeOutCubic, remap } from '../utils/clockEasing';
 
 interface BorderClashOverlayProps {
   clash: ClashSpec;
+  projectedPoint?: { x: number; y: number; visible: boolean } | null;
   shotProgress?: number;
 }
 
 /**
- * Minimal Drone-View optical lens frame only (zero 2D tanks/tracers/boxes).
- * All live battles (tanks, planes, naval fleets, convoys, satellites) render
- * directly inside the 3D Asian Theater diorama via MiniBattleLayer.ts.
+ * World-projected Drone Recon Reticle locked onto the active 3D battle anchor
+ * (`projectedPoint` computed from Three.js `camera.project()` every frame).
+ * Zero static 2D tanks/tracers/cards.
  */
-export function BorderClashOverlay({ clash, shotProgress }: BorderClashOverlayProps) {
+export function BorderClashOverlay({
+  clash,
+  projectedPoint = null,
+  shotProgress,
+}: BorderClashOverlayProps) {
   if (!clash.droneView) return null;
 
   const p = clamp01(shotProgress ?? 0.5);
   const fadeIn = easeOutCubic(remap(p, 0.0, 0.08));
   const fadeOut = 1 - easeOutCubic(remap(p, 0.93, 1.0));
   const layerOpacity = fadeIn * (p > 0.93 ? fadeOut : 1);
+
+  const reticleX = projectedPoint?.visible ? projectedPoint.x : 50;
+  const reticleY = projectedPoint?.visible ? projectedPoint.y : 50;
 
   return (
     <div
@@ -30,21 +38,45 @@ export function BorderClashOverlay({ clash, shotProgress }: BorderClashOverlayPr
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 50%, rgba(5,8,15,0) 42%, rgba(5,8,15,0.48) 92%)',
+            'radial-gradient(circle at 50% 50%, rgba(5,8,15,0) 44%, rgba(5,8,15,0.46) 94%)',
         }}
       />
 
-      {/* Whisper-faint circular Drone Recon Reticle */}
-      <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" className="w-full h-full">
-        <g transform="translate(80, 45)" opacity="0.28">
-          <circle cx="0" cy="0" r="22" fill="none" stroke="#e2e8f0" strokeWidth="0.18" strokeDasharray="2 2" />
-          <circle cx="0" cy="0" r="12" fill="none" stroke="#e2e8f0" strokeWidth="0.14" strokeOpacity="0.5" />
-          <line x1="-27" y1="0" x2="-15" y2="0" stroke="#e2e8f0" strokeWidth="0.18" />
-          <line x1="15" y1="0" x2="27" y2="0" stroke="#e2e8f0" strokeWidth="0.18" />
-          <line x1="0" y1="-27" x2="0" y2="-15" stroke="#e2e8f0" strokeWidth="0.18" />
-          <line x1="0" y1="15" x2="0" y2="27" stroke="#e2e8f0" strokeWidth="0.18" />
-          <circle cx="0" cy="0" r="0.38" fill="#ef4444" />
-        </g>
+      {/* World-projected Drone Recon Reticle */}
+      <svg
+        viewBox="0 0 120 120"
+        className="absolute w-[240px] h-[240px] pointer-events-none"
+        style={{
+          left: `${reticleX.toFixed(2)}%`,
+          top: `${reticleY.toFixed(2)}%`,
+          transform: 'translate(-50%, -50%)',
+          opacity: 0.44,
+        }}
+      >
+        <circle
+          cx="60"
+          cy="60"
+          r="42"
+          fill="none"
+          stroke="#facc15"
+          strokeWidth="0.8"
+          strokeDasharray="6 5"
+          strokeOpacity="0.65"
+        />
+        <circle
+          cx="60"
+          cy="60"
+          r="22"
+          fill="none"
+          stroke="#e2e8f0"
+          strokeWidth="0.6"
+          strokeOpacity="0.55"
+        />
+        <line x1="6" y1="60" x2="32" y2="60" stroke="#e2e8f0" strokeWidth="0.8" />
+        <line x1="88" y1="60" x2="114" y2="60" stroke="#e2e8f0" strokeWidth="0.8" />
+        <line x1="60" y1="6" x2="60" y2="32" stroke="#e2e8f0" strokeWidth="0.8" />
+        <line x1="60" y1="88" x2="60" y2="114" stroke="#e2e8f0" strokeWidth="0.8" />
+        <circle cx="60" cy="60" r="1.6" fill="#facc15" />
       </svg>
     </div>
   );

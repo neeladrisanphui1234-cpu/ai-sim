@@ -577,21 +577,26 @@ export function normalizeClashDomain(raw: unknown): ClashDomain | undefined {
 export function inferClashDomain(
   shot?: {
     id?: string;
+    mode?: string;
+    eventDomain?: ClashDomain;
     clash?: ClashSpec | null;
     verdictCard?: VerdictCardSpec | null;
     headline?: string;
     caption?: string;
+    subtitle?: string;
   } | null,
 ): ClashDomain {
-  const explicit = normalizeClashDomain(shot?.clash?.domain);
+  const explicit = normalizeClashDomain(shot?.eventDomain ?? shot?.clash?.domain);
   if (explicit) return explicit;
   const hay = [
     shot?.clash?.zone ?? '',
     shot?.clash?.label ?? '',
     shot?.id ?? '',
+    shot?.mode ?? '',
     shot?.verdictCard?.title ?? '',
     shot?.headline ?? '',
     shot?.caption ?? '',
+    shot?.subtitle ?? '',
   ]
     .join(' ')
     .toLowerCase()
@@ -606,7 +611,7 @@ export function inferClashDomain(
   if (/\b(evac|evacuation|60m|90m|farmer|farmers|move|gangetic|reloc|relocate|relocation|migration|exodus)\b/.test(hay)) {
     return 'migration';
   }
-  if (/\b(depsang|ladakh|tawang|himalaya|himalayan|aksai|lac|glacier|pass)\b/.test(hay)) {
+  if (/\b(depsang|siliguri|indus|ladakh|tawang|himalaya|himalayan|aksai|lac|glacier|pass)\b/.test(hay)) {
     return 'mountain';
   }
   return 'land';
@@ -645,8 +650,11 @@ export interface RankBadgeSpec {
   power: number | string;
   stability: number;
   yearsLeft: number | string;
+  year?: number | string;
   factionColor?: string;
 }
+
+export type ResourceUtilityKind = 'water' | 'food' | 'power' | 'heat';
 
 export type AtmosphereMode = 'heatwave' | 'solar_dim' | 'war_red' | 'clean';
 
@@ -784,6 +792,8 @@ export interface StoryShot {
   hairlineStamp?: HairlineStampSpec;
   regionStates?: RegionStatesSpec;
   clash?: ClashSpec;
+  eventDomain?: ClashDomain;
+  resources?: ResourceUtilityKind[];
   verdictCard?: VerdictCardSpec;
   bloodline?: BloodlineSpec;
   rankBadge?: RankBadgeSpec;
@@ -817,6 +827,17 @@ function normalizeShotMode(rawMode: unknown): StoryShotMode {
     case '3slabs':
     case 'board':
     case 'diorama':
+    case 'clash':
+    case 'naval':
+    case 'migration':
+    case 'orbital':
+    case 'land':
+    case 'verdictcard':
+    case 'splitcompare':
+    case 'papercard':
+    case 'chatbubble':
+    case 'bloodline':
+    case 'yeardial':
       return 'map';
     case 'lineup':
     case 'comparison':
@@ -953,10 +974,15 @@ function normalizeShotFocus(
 export function canonicalFactionId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (!k) return '';
   if (k === 'chatgpt' || k === 'gpt' || k === 'openai') return 'chatgpt';
   if (k === 'claude' || k === 'anthropic') return 'claude';
   if (k === 'grok' || k === 'xai') return 'grok';
   if (k === 'real' || k === 'realhistory' || k === 'history' || k === 'benchmark') return 'real';
+  if (k.includes('grok') || k.startsWith('xai')) return 'grok';
+  if (k.includes('claude') || k.includes('anthropic')) return 'claude';
+  if (k.includes('chatgpt') || k.includes('openai') || /\bgpt/.test(k)) return 'chatgpt';
+  if (k.includes('realhistory') || k.includes('benchmark')) return 'real';
   return raw.trim().toLowerCase();
 }
 
@@ -1003,7 +1029,21 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ? Math.max(0, Math.min(safeMax, Math.floor(numericEra)))
     : 0;
 
-  const mode = normalizeShotMode(obj.mode ?? obj.scene ?? obj.type);
+  const rawModeVal = obj.mode ?? obj.scene ?? obj.type;
+  const mode = normalizeShotMode(rawModeVal);
+  const rawModeKey =
+    typeof rawModeVal === 'string'
+      ? rawModeVal.trim().toLowerCase().replace(/[\s_-]+/g, '')
+      : '';
+  const modeImpliedDomain: ClashDomain | undefined =
+    rawModeKey === 'naval' ||
+    rawModeKey === 'migration' ||
+    rawModeKey === 'orbital' ||
+    rawModeKey === 'land'
+      ? (rawModeKey as ClashDomain)
+      : undefined;
+  const explicitEventDomain =
+    normalizeClashDomain(obj.eventDomain ?? obj.domain) ?? modeImpliedDomain;
   const rawFaction = obj.faction ?? obj.factionId;
   const faction =
     rawFaction !== undefined
@@ -1954,17 +1994,30 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
       typeof rb.stability === 'number' && Number.isFinite(rb.stability)
         ? Math.max(0, Math.min(100, rb.stability))
         : 50;
+    const rbYear =
+      typeof rb.year === 'number' || typeof rb.year === 'string' ? rb.year : undefined;
     rankBadge = {
       rank: typeof rb.rank === 'number' || typeof rb.rank === 'string' ? rb.rank : 1,
       power: typeof rb.power === 'number' || typeof rb.power === 'string' ? rb.power : 0,
       stability: stabilityNum,
       yearsLeft:
         typeof rb.yearsLeft === 'number' || typeof rb.yearsLeft === 'string' ? rb.yearsLeft : '',
+      ...(rbYear !== undefined ? { year: rbYear } : {}),
       ...(typeof rb.factionColor === 'string' && rb.factionColor.trim()
         ? { factionColor: rb.factionColor.trim() }
         : {}),
     };
   }
+
+  const rawResourcesList = Array.isArray(obj.resources) ? obj.resources : null;
+  const resources: ResourceUtilityKind[] | undefined = rawResourcesList
+    ? rawResourcesList
+        .map((r) => (typeof r === 'string' ? r.trim().toLowerCase() : ''))
+        .filter(
+          (r): r is ResourceUtilityKind =>
+            r === 'water' || r === 'food' || r === 'power' || r === 'heat',
+        )
+    : undefined;
 
   const rawAtmo =
     typeof obj.atmosphere === 'string' ? obj.atmosphere.trim().toLowerCase() : '';
@@ -2016,6 +2069,8 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     ...(hairlineStamp ? { hairlineStamp } : {}),
     ...(regionStates ? { regionStates } : {}),
     ...(clash ? { clash } : {}),
+    ...(explicitEventDomain ? { eventDomain: explicitEventDomain } : {}),
+    ...(resources && resources.length > 0 ? { resources } : {}),
     ...(verdictCard ? { verdictCard } : {}),
     ...(bloodline ? { bloodline } : {}),
     ...(rankBadge ? { rankBadge } : {}),

@@ -1,27 +1,27 @@
 import { MapEventArrowArc, MapEventSpec } from '../types/episode';
 import { clamp01, easeOutBack, easeOutCubic, lerp, remap } from '../utils/clockEasing';
 
-interface MapEventOverlayProps {
+export interface MapEventOverlayProps {
   mapEvent: MapEventSpec;
   shotProgress?: number;
   shotElapsedSec?: number;
+  projectPoint?: ((px: number, py: number) => { x: number; y: number; visible: boolean }) | null;
 }
 
-// 16:9 internal SVG canvas mapped from normalized 0..100 coordinates so circles,
-// arrowheads, and labels remain undistorted while spanning the viewport cleanly.
+// 16:9 internal SVG canvas mapped from normalized 0..100 coordinates or 3D camera projection.
 const VB_W = 160;
 const VB_H = 90;
-const sx = (x: number) => (Math.max(0, Math.min(100, x)) / 100) * VB_W;
-const sy = (y: number) => (Math.max(0, Math.min(100, y)) / 100) * VB_H;
 const clampLabelX = (x: number, halfW: number) =>
   Math.max(halfW + 3, Math.min(VB_W - halfW - 3, x));
 const clampLabelY = (y: number) => Math.max(4.5, Math.min(VB_H - 4.5, y));
 
-function buildQuadArc(ev: MapEventArrowArc) {
-  const x1 = sx(ev.x1);
-  const y1 = sy(ev.y1);
-  const x2 = sx(ev.x2);
-  const y2 = sy(ev.y2);
+type PtMapper = (x: number, y: number) => number;
+
+function buildQuadArc(ev: MapEventArrowArc, mapX: PtMapper, mapY: PtMapper) {
+  const x1 = mapX(ev.x1, ev.y1);
+  const y1 = mapY(ev.x1, ev.y1);
+  const x2 = mapX(ev.x2, ev.y2);
+  const y2 = mapY(ev.x2, ev.y2);
   const dx = x2 - x1;
   const dy = y2 - y1;
   const dist = Math.max(0.01, Math.hypot(dx, dy));
@@ -105,12 +105,25 @@ function overlapArea(a: PlacedBox, b: PlacedBox, padX: number, padY: number): nu
  * Supports pulse_ring, arrow_arc, region_highlight, and pin_pop in normalized 0..100 coordinates.
  * Zero setTimeout/setInterval timers and zero heavy 3D assets.
  */
-export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps) {
+export function MapEventOverlay({ mapEvent, shotProgress, projectPoint = null }: MapEventOverlayProps) {
   const p = clamp01(shotProgress ?? 1);
   const dimBg = Math.max(0, Math.min(0.55, mapEvent.dimBackground ?? 0));
   const masterIn = easeOutCubic(remap(p, 0.0, 0.08));
   const masterOut = 1 - easeOutCubic(remap(p, 0.94, 1.0));
   const layerOpacity = masterIn * (p > 0.94 ? masterOut : 1);
+
+  const mapX: PtMapper = (x, y) => {
+    if (projectPoint) {
+      return (projectPoint(x, y).x / 100) * VB_W;
+    }
+    return (Math.max(0, Math.min(100, x)) / 100) * VB_W;
+  };
+  const mapY: PtMapper = (x, y) => {
+    if (projectPoint) {
+      return (projectPoint(x, y).y / 100) * VB_H;
+    }
+    return (Math.max(0, Math.min(100, y)) / 100) * VB_H;
+  };
 
   // Precompute arcs & de-crowded label coordinates deterministically (never alters arrow_arc curves)
   const precomputedArcs = new Map<number, ReturnType<typeof buildQuadArc>>();
@@ -151,26 +164,32 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
   mapEvent.events.forEach((ev, idx) => {
     if (ev.kind === 'arrow_arc') {
-      const arc = buildQuadArc(ev);
+      const arc = buildQuadArc(ev, mapX, mapY);
       precomputedArcs.set(idx, arc);
       if (ev.label) {
         const mid = arc.evalPt(0.5);
         placeLabel(idx, mid.x, mid.y - 3.6, Math.max(6.5, ev.label.length * 1.1), 2.25);
       }
     } else if (ev.kind === 'region_highlight' && ev.label) {
-      let cx = sx(ev.x ?? 50);
-      let cy = sy(ev.y ?? 50);
+      let cx = mapX(ev.x ?? 50, ev.y ?? 50);
+      let cy = mapY(ev.x ?? 50, ev.y ?? 50);
       if (ev.points && ev.points.length >= 3) {
-        const scaled = ev.points.map(([px, py]) => [sx(px), sy(py)] as const);
+        const scaled = ev.points.map(([px, py]) => [mapX(px, py), mapY(px, py)] as const);
         cx = scaled.reduce((acc, pt) => acc + pt[0], 0) / scaled.length;
         cy = scaled.reduce((acc, pt) => acc + pt[1], 0) / scaled.length;
       }
       placeLabel(idx, cx, cy, Math.max(7, ev.label.length * 1.15), 2.35);
     } else if (ev.kind === 'pulse_ring' && ev.label) {
-      placeLabel(idx, sx(ev.x), sy(ev.y) - 4.4, Math.max(6.8, ev.label.length * 1.15), 2.35);
+      placeLabel(
+        idx,
+        mapX(ev.x, ev.y),
+        mapY(ev.x, ev.y) - 4.4,
+        Math.max(6.8, ev.label.length * 1.15),
+        2.35,
+      );
     } else if (ev.kind === 'pin_pop' && ev.label) {
-      const cx = sx(ev.x);
-      const cy = sy(ev.y);
+      const cx = mapX(ev.x, ev.y);
+      const cy = mapY(ev.x, ev.y);
       const idealY = cy - 10.4 < 4.5 ? cy + 5.2 : cy - 10.4;
       placeLabel(idx, cx, idealY, Math.max(6.2, ev.label.length * 1.15), 2.3);
     }
@@ -194,7 +213,7 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
       <svg
         viewBox={`0 0 ${VB_W} ${VB_H}`}
-        preserveAspectRatio="xMidYMid meet"
+        preserveAspectRatio={projectPoint ? 'none' : 'xMidYMid meet'}
         className="w-full h-full block"
       >
         {/* 1. Render region_highlight zones first (underneath rings, arrows, and pins) */}
@@ -212,13 +231,13 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
 
           if (ev.points && ev.points.length >= 3) {
             useCircle = false;
-            const scaled = ev.points.map(([px, py]) => [sx(px), sy(py)] as const);
+            const scaled = ev.points.map(([px, py]) => [mapX(px, py), mapY(px, py)] as const);
             ptsAttr = scaled.map(([px, py]) => `${px.toFixed(2)},${py.toFixed(2)}`).join(' ');
             cx = scaled.reduce((acc, pt) => acc + pt[0], 0) / scaled.length;
             cy = scaled.reduce((acc, pt) => acc + pt[1], 0) / scaled.length;
           } else {
-            cx = sx(ev.x ?? 50);
-            cy = sy(ev.y ?? 50);
+            cx = mapX(ev.x ?? 50, ev.y ?? 50);
+            cy = mapY(ev.x ?? 50, ev.y ?? 50);
           }
 
           return (
@@ -287,7 +306,7 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
         {mapEvent.events.map((ev, idx) => {
           if (ev.kind !== 'arrow_arc') return null;
           const color = ev.color || '#38bdf8';
-          const arc = precomputedArcs.get(idx) ?? buildQuadArc(ev);
+          const arc = precomputedArcs.get(idx) ?? buildQuadArc(ev, mapX, mapY);
           const delay = Math.min(0.24, idx * 0.06);
           const drawT = easeOutCubic(remap(p, 0.06 + delay, 0.68 + delay));
           if (drawT <= 0.005) return null;
@@ -343,8 +362,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
               </g>
               {/* Start anchor dot */}
               <circle
-                cx={sx(ev.x1)}
-                cy={sy(ev.y1)}
+                cx={mapX(ev.x1, ev.y1)}
+                cy={mapY(ev.x1, ev.y1)}
                 r={0.85}
                 fill="#090f1d"
                 stroke={color}
@@ -395,8 +414,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
         {mapEvent.events.map((ev, idx) => {
           if (ev.kind !== 'pulse_ring') return null;
           const color = ev.color || '#ef4444';
-          const cx = sx(ev.x);
-          const cy = sy(ev.y);
+          const cx = mapX(ev.x, ev.y);
+          const cy = mapY(ev.x, ev.y);
           const maxR = ((ev.radius ?? 9) / 100) * VB_H;
           const popT = easeOutBack(remap(p, 0.02, 0.22));
           const labelAlpha = easeOutCubic(remap(p, 0.08, 0.28));
@@ -476,8 +495,8 @@ export function MapEventOverlay({ mapEvent, shotProgress }: MapEventOverlayProps
         {mapEvent.events.map((ev, idx) => {
           if (ev.kind !== 'pin_pop') return null;
           const color = ev.color || '#f59e0b';
-          const cx = sx(ev.x);
-          const cy = sy(ev.y);
+          const cx = mapX(ev.x, ev.y);
+          const cy = mapY(ev.x, ev.y);
           const delay = Math.min(0.28, idx * 0.07);
           const pinT = easeOutBack(remap(p, 0.06 + delay, 0.3 + delay));
           const pinAlpha = clamp01(remap(p, 0.06 + delay, 0.16 + delay));

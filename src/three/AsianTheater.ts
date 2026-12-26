@@ -488,26 +488,26 @@ export class AsianTheaterLayer {
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
       if (aliasKey.status === 'controlled') {
         for (const m of rec.materials) {
-          m.color.copy(rec.baseColor).lerp(tmpColor, 0.58);
+          m.color.copy(rec.baseColor).lerp(tmpColor, 0.65);
           m.emissive.copy(tmpColor);
-          m.emissiveIntensity = 0.28;
+          m.emissiveIntensity = 0.36;
         }
         if (rec.borderMat) rec.borderMat.color.copy(tmpColor);
       } else if (aliasKey.status === 'influenced') {
         for (const m of rec.materials) {
-          m.color.copy(rec.baseColor).lerp(tmpColor, 0.28);
+          m.color.copy(rec.baseColor).lerp(tmpColor, 0.32);
           m.emissive.copy(tmpColor);
-          m.emissiveIntensity = 0.14;
+          m.emissiveIntensity = 0.18;
         }
         if (rec.borderMat) rec.borderMat.color.copy(tmpColor);
       } else {
         // contested / occupied: pulsing crimson/amber hazard glow
         for (const m of rec.materials) {
-          m.color.copy(rec.baseColor).lerp(tmpColor, 0.45 + pulse * 0.25);
+          m.color.copy(rec.baseColor).lerp(tmpColor, 0.5 + pulse * 0.28);
           m.emissive.copy(tmpColor);
-          m.emissiveIntensity = 0.25 + pulse * 0.4;
+          m.emissiveIntensity = 0.32 + pulse * 0.45;
         }
-        if (rec.borderMat) rec.borderMat.color.copy(tmpColor);
+        if (rec.borderMat) rec.borderMat.color.setHex(0xfacc15).lerp(tmpColor, 0.5);
       }
     }
   }
