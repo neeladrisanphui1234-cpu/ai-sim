@@ -235,7 +235,8 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
 
   // Ambient corner badges & momentary stamps may sit alongside primary 3D shots
   // (never collide with full-screen/focal beats YearDialWipe, DataSlideOverlay, CompactScoreboard, report_card, SplitCompare, CutawayPlate)
-  const ambientAllowed = stageClear && !isFocalOverlay;
+  const showClash = stageClear && !isFocalOverlay && Boolean(input.activeClash);
+  const ambientAllowed = stageClear && !isFocalOverlay && !showClash;
   const showMinimalTopHud =
     ambientAllowed && input.hudMode === 'minimal' && input.stageMode !== 'offices';
   const showFlipCalendar = ambientAllowed && Boolean(input.activeFlipCalendar);
@@ -264,6 +265,7 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const showMapEvent =
     stageClear &&
     !isFocalOverlay &&
+    !showClash &&
     (input.stageMode === 'map' || input.stageMode === 'lineup') &&
     Boolean(input.activeMapEvent && input.activeMapEvent.events.length > 0);
   const showHairlineStamp =
@@ -271,9 +273,9 @@ export function resolveOverlayPriority(input: OverlayPriorityInput): OverlayVisi
   const showRegionStates =
     stageClear &&
     !isFocalOverlay &&
+    !showClash &&
     (input.stageMode === 'map' || input.stageMode === 'lineup' || input.stageMode === 'world') &&
     Boolean(input.activeRegionStates && Object.keys(input.activeRegionStates).length > 0);
-  const showClash = stageClear && !isFocalOverlay && Boolean(input.activeClash);
   const showBloodline =
     stageClear &&
     !isFocalOverlay &&

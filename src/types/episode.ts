@@ -545,8 +545,11 @@ export interface RegionStateEntry {
 
 export type RegionStatesSpec = Record<string, RegionStateEntry>;
 
+export type ClashDomain = 'land' | 'mountain' | 'naval' | 'migration' | 'orbital';
+
 export interface ClashSpec {
   zone?: string;
+  domain?: ClashDomain;
   x: number;
   y: number;
   angleDeg?: number;
@@ -555,6 +558,58 @@ export interface ClashSpec {
   attackerColor?: string;
   defenderColor?: string;
   label?: string;
+}
+
+export function normalizeClashDomain(raw: unknown): ClashDomain | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const k = raw.trim().toLowerCase();
+  if (k === 'land' || k === 'mountain' || k === 'naval' || k === 'migration' || k === 'orbital') {
+    return k;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve 3D miniature battle domain strictly from explicit clash.domain or
+ * keyword inference across clash.zone, clash.label, shot.id, and verdictCard.title.
+ * Naval is checked before generic land/war keywords so maritime clashes never spawn tanks.
+ */
+export function inferClashDomain(
+  shot?: {
+    id?: string;
+    clash?: ClashSpec | null;
+    verdictCard?: VerdictCardSpec | null;
+    headline?: string;
+    caption?: string;
+  } | null,
+): ClashDomain {
+  const explicit = normalizeClashDomain(shot?.clash?.domain);
+  if (explicit) return explicit;
+  const hay = [
+    shot?.clash?.zone ?? '',
+    shot?.clash?.label ?? '',
+    shot?.id ?? '',
+    shot?.verdictCard?.title ?? '',
+    shot?.headline ?? '',
+    shot?.caption ?? '',
+  ]
+    .join(' ')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ');
+
+  if (/\b(andaman|strait|sub|submarine|sea|frigate|malacca|ocean|navy|naval|fleet|maritime|2049)\b/.test(hay)) {
+    return 'naval';
+  }
+  if (/\b(solar|orbit|orbital|sky|dim|dimming|satellite|geoeng)\b/.test(hay)) {
+    return 'orbital';
+  }
+  if (/\b(evac|evacuation|60m|90m|farmer|farmers|move|gangetic|reloc|relocate|relocation|migration|exodus)\b/.test(hay)) {
+    return 'migration';
+  }
+  if (/\b(depsang|ladakh|tawang|himalaya|himalayan|aksai|lac|glacier|pass)\b/.test(hay)) {
+    return 'mountain';
+  }
+  return 'land';
 }
 
 export interface CornerMetricSpec {
@@ -679,6 +734,7 @@ export interface StoryCutsceneSpec {
 }
 
 export interface StoryShot {
+  id?: string;
   eraIndex: number;
   mode: StoryShotMode;
   focus?: CameraFocus;
@@ -1195,8 +1251,8 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
         .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
         .map((b) => ({
           label: typeof b.label === 'string' ? b.label.trim() : '',
-          start: typeof b.start === 'number' && Number.isFinite(b.start) ? b.start : 1950,
-          end: typeof b.end === 'number' && Number.isFinite(b.end) ? b.end : 1980,
+          start: typeof b.start === 'number' && Number.isFinite(b.start) ? b.start : 0,
+          end: typeof b.end === 'number' && Number.isFinite(b.end) ? b.end : 100,
           ...(typeof b.color === 'string' && b.color.trim() ? { color: b.color.trim() } : {}),
           ...(typeof b.statusText === 'string' && b.statusText.trim()
             ? { statusText: b.statusText.trim() }
@@ -1773,8 +1829,10 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
     const cl = obj.clash as Record<string, unknown>;
     const x = typeof cl.x === 'number' && Number.isFinite(cl.x) ? Math.max(0, Math.min(100, cl.x)) : 50;
     const y = typeof cl.y === 'number' && Number.isFinite(cl.y) ? Math.max(0, Math.min(100, cl.y)) : 50;
+    const domain = normalizeClashDomain(cl.domain);
     clash = {
       ...(typeof cl.zone === 'string' && cl.zone.trim() ? { zone: cl.zone.trim() } : {}),
+      ...(domain ? { domain } : {}),
       x,
       y,
       ...(typeof cl.angleDeg === 'number' && Number.isFinite(cl.angleDeg)
@@ -1873,7 +1931,10 @@ export function normalizeStoryShot(raw: unknown, maxEraIndex: number): StoryShot
       ? rawAtmo
       : undefined;
 
+  const rawShotId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : undefined;
+
   return {
+    ...(rawShotId ? { id: rawShotId } : {}),
     eraIndex,
     mode,
     ...(focus ? { focus } : {}),
@@ -1969,23 +2030,23 @@ export type OverlayType =
   | 'families';
 
 export const TURN_0_BASELINE = {
-  label: '1947',
-  decision: '1947 Baseline — Partition Day',
-  budget: 'Food 30 | Industry 20 | Infra 25 | Security 25',
+  label: 'Turn 0',
+  decision: 'Turn 0 — Starting Baseline',
+  budget: 'Balanced Starting Allocation',
   policy: 'Identical starting state before Era 1 decisions diverge.',
-  crisis: 'Shared post-Partition starting baseline across all 4 timelines.',
-  quote: 'All four timelines begin from the exact same 1947 starting point (avg 31.6).',
-  map: 'Shared 1947 West Bengal baseline (Turn 0)',
-  econ: 32,
-  food: 30,
-  ind: 30,
-  stab: 38,
-  lit: 28,
+  crisis: 'Shared starting baseline across all timelines.',
+  quote: 'All timelines begin from the exact same Turn 0 starting state.',
+  map: 'Shared starting baseline (Turn 0)',
+  econ: 50,
+  food: 50,
+  ind: 50,
+  stab: 50,
+  lit: 50,
   status: 'Integrated',
   wall: false,
 } as const satisfies EraEntry & { label: string };
 
-export const TURN_0_AVERAGE = 31.6;
+export const TURN_0_AVERAGE = 50;
 
 export function computeFinalAverage(era: EraEntry): number {
   const total = era.econ + era.food + era.ind + era.stab + era.lit;

@@ -3,10 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CameraFocus,
+  ClashDomain,
+  ClashSpec,
   EraEntry,
   LightingPreset,
   LineupMetric,
   ModelLane,
+  RegionStatesSpec,
   SharedWorldData,
   StageMode,
   WorldConfig,
@@ -28,6 +31,8 @@ import { OfficesWorld } from './OfficesWorld';
 import { SharedWorldInspection, SharedWorldStage } from './SharedWorldStage';
 import { BENGAL_WORLD_CONFIG } from '../data/worldPresets';
 import { AtmosphereDome, createAtmosphereDome } from './atmosphereShader';
+import { AsianTheaterLayer } from './AsianTheater';
+import { MiniBattleLayer } from './MiniBattleLayer';
 
 // Pre-allocated math helpers (zero GC inside animation loop)
 const _v2 = new THREE.Vector2();
@@ -951,16 +956,21 @@ export class DioramaStage {
     mesh: THREE.Mesh;
     lastKey: string;
   }> = [];
-  private knownEraLabels: string[] = [
-    '1947–1956',
-    '1957–1966',
-    '1967–1971',
-    '1972–1981',
-    '1982–1991',
-    '1992–2001',
-    '2002–2013',
-    '2014–2026',
-  ];
+  private knownEraLabels: string[] = [];
+  // Asian Theater 3D map, Miniature 3D Battles, Single-Faction Isolation, Swooping Drone Camera & Shake
+  private asianTheater: AsianTheaterLayer;
+  private miniBattle: MiniBattleLayer;
+  private isolatedFactionId: string | null = null;
+  private activeRegionStates: RegionStatesSpec | null = null;
+  private activeClashSpec: ClashSpec | null = null;
+  private activeClashDomain: ClashDomain = 'land';
+  private shotElapsedSec = 0;
+  private shotDurationSec = 4;
+  private droneFocalWorldXZ: [number, number] | null = null;
+  private droneCamEaseOutCubic = false;
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private _shakeOffset = new THREE.Vector3();
   // Reusable vectors for zero-allocation callout collision resolver
   private _calloutProj = new THREE.Vector3();
   private _calloutEdge = new THREE.Vector3();
@@ -974,7 +984,7 @@ export class DioramaStage {
   private camPosTarget = new THREE.Vector3(0, 7.6, 13.8);
   private camTargetTarget = new THREE.Vector3(0.22, 0.25, 0.05);
   private camTransitionT = 1;
-  private camTransitionDuration = 1.1;
+  private camTransitionDuration = 0.38;
   private coldOpenActive = false;
   private coldOpenCamFocus: CameraFocus | null = null;
   private coldOpenPushZSpeed = 0;
@@ -1059,6 +1069,11 @@ export class DioramaStage {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x05080f);
     this.scene.fog = new THREE.FogExp2(0x05080f, 0.0145);
+
+    this.asianTheater = new AsianTheaterLayer();
+    this.scene.add(this.asianTheater.root);
+    this.miniBattle = new MiniBattleLayer();
+    this.scene.add(this.miniBattle.root);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmremEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -2061,6 +2076,117 @@ export class DioramaStage {
       progress !== null && Number.isFinite(progress)
         ? Math.max(0, Math.min(1, progress))
         : null;
+  }
+
+  public setShotClock(progress: number | null, elapsedSec: number, durationSec: number): void {
+    this.setShotProgress(progress);
+    this.shotElapsedSec = Number.isFinite(elapsedSec) ? Math.max(0, elapsedSec) : 0;
+    this.shotDurationSec = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 4;
+  }
+
+  public setIsolatedFaction(factionId: string | null, isLineup: boolean): void {
+    const clean =
+      !isLineup &&
+      factionId &&
+      factionId !== 'all' &&
+      factionId !== 'split' &&
+      this.slabs.some((s) => s.id === factionId)
+        ? factionId
+        : null;
+    this.isolatedFactionId = clean;
+    this.syncAsianTheaterAnchor();
+  }
+
+  public setRegionStates(states: RegionStatesSpec | null): void {
+    this.activeRegionStates = states;
+    this.syncAsianTheaterAnchor();
+  }
+
+  public setClashBattle(clash: ClashSpec | null, domain: ClashDomain): void {
+    this.activeClashSpec = clash;
+    this.activeClashDomain = domain;
+    const heroSlab = this.resolveActiveTheaterSlab();
+    const anchorX = heroSlab ? heroSlab.root.position.x : 0;
+    this.miniBattle.setBattle(clash, domain, anchorX);
+    this.droneFocalWorldXZ = clash ? this.miniBattle.getFocusWorldXZ() : null;
+    this.syncAsianTheaterAnchor();
+  }
+
+  public triggerShotCameraSwoop(opts?: { durationSec?: number; droneView?: boolean }): void {
+    if (this.stageMode !== 'map' || this.focus === 'split') return;
+    if (opts?.durationSec && Number.isFinite(opts.durationSec)) {
+      this.shotDurationSec = Math.max(0.5, opts.durationSec);
+    }
+    this.userControlling = false;
+    this.droneCamEaseOutCubic = true;
+
+    const heroSlab = this.resolveActiveTheaterSlab();
+    const slabX = heroSlab ? heroSlab.root.position.x : 0;
+
+    if (this.activeClashSpec && this.droneFocalWorldXZ) {
+      const [fx, fz] = this.droneFocalWorldXZ;
+      const isDrone = Boolean(opts?.droneView ?? this.activeClashSpec.droneView);
+      const isWideDomain = this.activeClashDomain === 'orbital' || this.activeClashDomain === 'migration';
+      // Start slightly pulled-out wide for theater context, then dive low & close-in over battle
+      this.camPosStart.set(fx + 1.4, isWideDomain ? 7.2 : 6.1, fz + (isWideDomain ? 7.2 : 5.6));
+      this.camTargetStart.set(fx, 0.22, fz);
+      this.camPosTarget.set(
+        fx + (isDrone ? 0.55 : 0.9),
+        isWideDomain ? 5.1 : isDrone ? 3.25 : 3.85,
+        fz + (isWideDomain ? 4.9 : isDrone ? 2.65 : 3.45),
+      );
+      this.camTargetTarget.set(fx, 0.24, fz);
+    } else if (heroSlab && (this.isolatedFactionId || (this.focus !== 'all' && this.focus !== 'split'))) {
+      // Pull out slightly then dive smoothly onto active faction's Asian Theater board
+      this.camPosStart.set(slabX + 1.85, 6.8, 9.6);
+      this.camTargetStart.set(slabX + 0.15, 0.35, 0.05);
+      this.camPosTarget.set(slabX + 0.95, 4.95, 7.15);
+      this.camTargetTarget.set(slabX + 0.1, 0.38, 0.1);
+    } else {
+      // Wide multi-board swoop
+      this.camPosStart.copy(this.heroCamPos).add(_v3A.set(0, 1.35, 2.2));
+      this.camTargetStart.copy(this.heroCamTarget);
+      this.camPosTarget.copy(this.heroCamPos);
+      this.camTargetTarget.copy(this.heroCamTarget);
+    }
+
+    this.camPosCurrent.copy(this.camPosStart);
+    this.camTargetCurrent.copy(this.camTargetStart);
+    this.camTransitionT = 0;
+    this.camTransitionDuration = 0.38;
+  }
+
+  public triggerMicroShake(intensity = 1.0): void {
+    this.shakeTimer = 0.22;
+    this.shakeIntensity = Math.max(0.35, Math.min(1.5, intensity));
+  }
+
+  private resolveActiveTheaterSlab(): SlabController | undefined {
+    const id =
+      this.isolatedFactionId ??
+      (this.focus !== 'all' && this.focus !== 'split' ? this.focus : null) ??
+      (this.mapEventFocusHint && this.mapEventFocusHint !== 'all' && this.mapEventFocusHint !== 'split'
+        ? this.mapEventFocusHint
+        : null);
+    if (id) {
+      return this.slabs.find((s) => s.id === id) ?? this.slabs[0];
+    }
+    return this.slabs[0];
+  }
+
+  private syncAsianTheaterAnchor(): void {
+    const isIndia = this.region.id === 'india';
+    const heroSlab = this.resolveActiveTheaterSlab();
+    const shouldShow =
+      isIndia &&
+      this.stageMode === 'map' &&
+      Boolean(
+        this.isolatedFactionId ||
+          this.activeClashSpec ||
+          this.mapEventFocusActive ||
+          (this.activeRegionStates && Object.keys(this.activeRegionStates).length > 0),
+      );
+    this.asianTheater.setAnchor(heroSlab ? heroSlab.root.position.x : 0, shouldShow);
   }
 
   public setEraProgress(progress: number): void {
@@ -3617,16 +3743,52 @@ export class DioramaStage {
     }
     const springFactor = easeOutBack(ctrl.springTimer);
 
+    // Single-Faction Isolation: fade non-active AI boards smoothly to opacity 0.03 (show all only in lineup/overview)
+    const isIsolatedOut =
+      this.isolatedFactionId !== null && this.isolatedFactionId !== ctrl.id;
+    const targetIsoAlpha = isIsolatedOut ? 0.03 : 1.0;
+    const prevIsoAlpha =
+      typeof ctrl.root.userData.isoAlpha === 'number' ? ctrl.root.userData.isoAlpha : 1.0;
+    const nextIsoAlpha =
+      delta > 0 ? THREE.MathUtils.damp(prevIsoAlpha, targetIsoAlpha, 8.5, delta) : targetIsoAlpha;
+    if (Math.abs(nextIsoAlpha - prevIsoAlpha) > 0.002 || (isIsolatedOut && nextIsoAlpha > 0.035)) {
+      ctrl.root.userData.isoAlpha = nextIsoAlpha;
+      ctrl.root.traverse((obj) => {
+        if (obj === ctrl.calloutSprite) return;
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (m.userData._origOpacity === undefined) {
+            m.userData._origOpacity = m.opacity;
+            m.userData._origTransparent = m.transparent;
+          }
+          const origOp = m.userData._origOpacity as number;
+          const origTr = m.userData._origTransparent as boolean;
+          if (nextIsoAlpha < 0.99) {
+            m.transparent = true;
+            m.opacity = origOp * nextIsoAlpha;
+          } else {
+            m.transparent = origTr;
+            m.opacity = origOp;
+          }
+        }
+      });
+    } else {
+      ctrl.root.userData.isoAlpha = nextIsoAlpha;
+    }
+
     // Active Speaker Lift & Spotlight Dimming (lift + ~1.06x scale on active speaker, gently dim others)
     const activeSpeaker =
-      this.focus === 'chatgpt' ||
+      this.isolatedFactionId ??
+      (this.focus === 'chatgpt' ||
       this.focus === 'claude' ||
       this.focus === 'grok' ||
       this.focus === 'real'
         ? this.focus
-        : null;
+        : null);
     const activeSpotlight = this.spotlightOverride ?? activeSpeaker;
-    const targetDim = activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
+    const targetDim = isIsolatedOut ? 0.03 : activeSpotlight && activeSpotlight !== ctrl.id ? 0.56 : 1.0;
     ctrl.dimFactor = delta > 0 ? THREE.MathUtils.damp(ctrl.dimFactor, targetDim, 5.0, delta) : targetDim;
     const dim = ctrl.dimFactor;
 
@@ -3642,10 +3804,14 @@ export class DioramaStage {
     ctrl.root.scale.setScalar(Number.isFinite(ctrl.hoverScale) ? ctrl.hoverScale : 1);
 
     // Subtle floating callout bob (reset x to anchor before screen-space collision pass)
-    ctrl.calloutSprite.visible = !this.mapEventFocusActive;
+    ctrl.calloutSprite.visible = !this.mapEventFocusActive && !isIsolatedOut && !this.activeClashSpec;
     ctrl.calloutSprite.position.x = 0.05;
     ctrl.calloutSprite.position.y = 2.85 + Math.sin(elapsed * 1.9 + ctrl.root.position.x) * 0.05;
-    (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = activeSpotlight && activeSpotlight !== ctrl.id ? 0.5 : 1.0;
+    (ctrl.calloutSprite.material as THREE.SpriteMaterial).opacity = isIsolatedOut
+      ? 0.03
+      : activeSpotlight && activeSpotlight !== ctrl.id
+        ? 0.5
+        : 1.0;
 
     // Leader idle breathing & aura rotation
     ctrl.leaderGroup.position.y = 0.21 + Math.sin(elapsed * 2.1 + ctrl.root.position.x) * 0.022;
@@ -4445,18 +4611,37 @@ export class DioramaStage {
             this.updateSlabVisuals(ctrl, elapsed, delta);
           }
 
+          // Update Full Asian Theater 3D map & Live Miniature 3D Battles
+          this.syncAsianTheaterAnchor();
+          const factionColors: Record<string, string> = {};
+          for (const m of this.currentModels) {
+            factionColors[m.id.toLowerCase()] = m.color;
+            factionColors[m.name.toLowerCase()] = m.color;
+          }
+          this.asianTheater.applyRegionStates(this.activeRegionStates, factionColors, elapsed);
+          this.asianTheater.update(delta);
+          this.miniBattle.update(this.shotProgress ?? 0.5, this.shotElapsedSec || elapsed);
+
           if (this.stageMode === 'map' && !this.userControlling && this.focus !== 'split') {
-            // Hybrid monotonic progression (ease-out + steady linear tail) so 8s wide holds never stall
+            // Hybrid monotonic progression (ease-out + steady linear tail) so long holds never stall
             const hasShotClock = this.shotProgress !== null;
             const p = hasShotClock ? this.shotProgress! : 0;
             const shotMonoProgress = hasShotClock
               ? 0.45 * (1 - Math.pow(1 - p, 2)) + 0.55 * p
               : 0;
+            // On long shots (> 6s), alternate subtle punch-in & banking angle shift every ~4.0s
+            const isLongShot = this.shotDurationSec > 6.0;
+            const beatIdx = isLongShot ? Math.floor(this.shotElapsedSec / 4.0) : 0;
+            const beatSign = beatIdx % 2 === 0 ? 1 : -1;
+            const beatPunch = isLongShot && beatIdx > 0 ? (beatIdx % 2 === 1 ? -0.75 : -0.35) : 0;
+
             const targetFov = hasShotClock
-              ? 35.0 - (this.focus === 'all' ? 1.55 : 1.15) * shotMonoProgress
+              ? 35.0 -
+                (this.activeClashSpec ? 2.4 : this.focus === 'all' ? 1.55 : 1.35) * shotMonoProgress +
+                (isLongShot && beatIdx % 2 === 1 ? -1.4 : 0)
               : 35.0 + Math.sin(elapsed * 0.2) * 0.3;
 
-            const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 3.8, delta);
+            const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 4.2, delta);
             if (Math.abs(nextFov - this.camera.fov) > 0.002) {
               this.camera.fov = nextFov;
               this.camera.updateProjectionMatrix();
@@ -4465,9 +4650,12 @@ export class DioramaStage {
             if (this.camTransitionT < 1 && delta > 0) {
               this.camTransitionT = Math.min(
                 1,
-                this.camTransitionT + delta / Math.max(0.2, this.camTransitionDuration),
+                this.camTransitionT + delta / Math.max(0.18, this.camTransitionDuration),
               );
-              const ease = easeInOutCubic(this.camTransitionT);
+              // Snappy 0.38s ease-out cubic swoop on shot entry
+              const ease = this.droneCamEaseOutCubic
+                ? 1 - Math.pow(1 - this.camTransitionT, 3)
+                : easeInOutCubic(this.camTransitionT);
               this.camPosCurrent.lerpVectors(this.camPosStart, this.camPosTarget, ease);
               this.camTargetCurrent.lerpVectors(this.camTargetStart, this.camTargetTarget, ease);
             } else if (this.coldOpenActive) {
@@ -4490,17 +4678,38 @@ export class DioramaStage {
               this.camPosCurrent.y = THREE.MathUtils.damp(this.camPosCurrent.y, goalY, 4.5, delta);
               this.camPosCurrent.z = THREE.MathUtils.damp(this.camPosCurrent.z, goalZ, 4.5, delta);
               this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-5.2 * delta));
+            } else if (this.activeClashSpec && this.droneFocalWorldXZ) {
+              // Low-altitude continuous banking drone orbit around live 3D battle
+              const tDrive = hasShotClock ? this.shotElapsedSec : elapsed;
+              const orbitAngle =
+                (this.activeClashSpec.droneView ? 0.28 : 0.2) * Math.sin(tDrive * 0.55) +
+                beatSign * (beatIdx > 0 ? 0.34 : 0);
+              const baseDx = this.camPosTarget.x - this.camTargetTarget.x;
+              const baseDz = this.camPosTarget.z - this.camTargetTarget.z;
+              const radius = Math.max(1.8, Math.hypot(baseDx, baseDz) - 0.55 * shotMonoProgress + beatPunch * 0.45);
+              const baseAng = Math.atan2(baseDx, baseDz);
+              const curAng = baseAng + orbitAngle;
+              const goalX = this.camTargetTarget.x + Math.sin(curAng) * radius;
+              const goalZ = this.camTargetTarget.z + Math.cos(curAng) * radius;
+              const goalY = Math.max(2.35, this.camPosTarget.y - 0.35 * shotMonoProgress + Math.sin(tDrive * 0.7) * 0.14);
+
+              this.camPosCurrent.x = THREE.MathUtils.damp(this.camPosCurrent.x, goalX, 4.4, delta);
+              this.camPosCurrent.y = THREE.MathUtils.damp(this.camPosCurrent.y, goalY, 4.4, delta);
+              this.camPosCurrent.z = THREE.MathUtils.damp(this.camPosCurrent.z, goalZ, 4.4, delta);
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-5.0 * delta));
             } else if (this.mapEventFocusActive) {
               // Single hero map framing with smooth ease-in/out pan + push-in tied to shotProgress (0..1)
               const easeInOut = hasShotClock ? easeInOutCubic(p) : 0;
               const panX = hasShotClock
-                ? 0.34 * Math.sin((easeInOut - 0.5) * Math.PI * 0.85) + Math.sin(elapsed * 0.28) * 0.06
+                ? 0.44 * Math.sin((easeInOut - 0.5) * Math.PI * 0.85) +
+                  Math.sin(elapsed * 0.34) * 0.09 +
+                  beatSign * (beatIdx > 0 ? 0.48 : 0)
                 : Math.sin(elapsed * 0.25) * 0.2;
-              const dollyZ = hasShotClock ? -0.95 * easeInOut : Math.sin(elapsed * 0.2) * 0.18;
-              const dollyY = hasShotClock ? -0.45 * easeInOut : Math.cos(elapsed * 0.18) * 0.08;
+              const dollyZ = hasShotClock ? -1.05 * easeInOut + beatPunch : Math.sin(elapsed * 0.2) * 0.18;
+              const dollyY = hasShotClock ? -0.48 * easeInOut + beatPunch * 0.3 : Math.cos(elapsed * 0.18) * 0.08;
 
-              const safeGoalZ = Math.max(4.4, this.camPosTarget.z + dollyZ);
-              const safeGoalY = Math.max(5.8, this.camPosTarget.y + dollyY);
+              const safeGoalZ = Math.max(4.0, this.camPosTarget.z + dollyZ);
+              const safeGoalY = Math.max(4.8, this.camPosTarget.y + dollyY);
 
               this.camPosCurrent.x = THREE.MathUtils.damp(
                 this.camPosCurrent.x,
@@ -4522,40 +4731,55 @@ export class DioramaStage {
               );
               this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.6 * delta));
             } else {
-              // Continuous orbital sway + safe monotonic push-in across wide 4-slab and solo holds
+              // Continuous low-altitude glide & banking orbit (never static; shifts every ~4s on >6s shots)
+              const tDrive = hasShotClock ? this.shotElapsedSec : elapsed;
               const orbitX = hasShotClock
-                ? (this.focus === 'all' ? 0.62 : 0.36) * Math.sin(shotMonoProgress * Math.PI * 0.45) +
-                  Math.sin(elapsed * 0.32) * 0.14
-                : Math.sin(elapsed * 0.28) * (this.focus === 'all' ? 0.48 : 0.28);
+                ? (this.focus === 'all' ? 0.72 : 0.55) * Math.sin(shotMonoProgress * Math.PI * 0.65) +
+                  Math.sin(tDrive * 0.42) * 0.18 +
+                  beatSign * (beatIdx > 0 ? 0.55 : 0)
+                : Math.sin(elapsed * 0.28) * (this.focus === 'all' ? 0.48 : 0.32);
               const dollyZ = hasShotClock
-                ? (this.focus === 'all' ? -1.15 : -0.7) * shotMonoProgress
+                ? (this.focus === 'all' ? -1.2 : -0.88) * shotMonoProgress + beatPunch
                 : Math.sin(elapsed * 0.21) * 0.24;
               const dollyY = hasShotClock
-                ? (this.focus === 'all' ? -0.26 : -0.17) * shotMonoProgress
+                ? (this.focus === 'all' ? -0.3 : -0.24) * shotMonoProgress + beatPunch * 0.25
                 : Math.cos(elapsed * 0.19) * 0.08;
 
-              const safeGoalZ = Math.max(5.4, this.camPosTarget.z + dollyZ);
-              const safeGoalY = Math.max(3.6, this.camPosTarget.y + dollyY);
+              const safeGoalZ = Math.max(4.6, this.camPosTarget.z + dollyZ);
+              const safeGoalY = Math.max(3.2, this.camPosTarget.y + dollyY);
 
               this.camPosCurrent.x = THREE.MathUtils.damp(
                 this.camPosCurrent.x,
                 this.camPosTarget.x + orbitX,
-                3.6,
+                3.8,
                 delta,
               );
               this.camPosCurrent.y = THREE.MathUtils.damp(
                 this.camPosCurrent.y,
                 safeGoalY,
-                3.6,
+                3.8,
                 delta,
               );
               this.camPosCurrent.z = THREE.MathUtils.damp(
                 this.camPosCurrent.z,
                 safeGoalZ,
-                3.6,
+                3.8,
                 delta,
               );
-              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.0 * delta));
+              this.camTargetCurrent.lerp(this.camTargetTarget, 1 - Math.exp(-4.2 * delta));
+            }
+
+            // Brief damped micro-shake (2-4px screen equivalent, 0.22s decay) on explosions, border flips, stamps
+            this._shakeOffset.set(0, 0, 0);
+            if (this.shakeTimer > 0 && delta > 0) {
+              this.shakeTimer = Math.max(0, this.shakeTimer - delta);
+              const decay = (this.shakeTimer / 0.22) * (this.shakeTimer / 0.22);
+              const amp = 0.065 * this.shakeIntensity * decay;
+              this._shakeOffset.set(
+                Math.sin(elapsed * 68) * amp,
+                Math.cos(elapsed * 83) * amp * 0.75,
+                Math.sin(elapsed * 54) * amp * 0.4,
+              );
             }
 
             if (
@@ -4563,7 +4787,7 @@ export class DioramaStage {
               Number.isFinite(this.camPosCurrent.y) &&
               Number.isFinite(this.camPosCurrent.z)
             ) {
-              this.camera.position.copy(this.camPosCurrent);
+              this.camera.position.copy(this.camPosCurrent).add(this._shakeOffset);
             }
             if (
               Number.isFinite(this.camTargetCurrent.x) &&
@@ -4655,6 +4879,8 @@ export class DioramaStage {
     this.disposeHorizonArch();
     this.disposeLineupScene();
     this.atmosphere?.dispose();
+    this.asianTheater.dispose();
+    this.miniBattle.dispose();
     this.streetWorld.dispose();
     this.officesWorld.dispose();
     this.sharedWorldStage.dispose();

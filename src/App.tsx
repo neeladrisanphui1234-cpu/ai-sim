@@ -43,6 +43,7 @@ import {
   WorldConflictEvent,
   WorldStyleMode,
   YearDialWipeSpec,
+  inferClashDomain,
   normalizeStoryShot,
   computeFinalAverage,
 } from './types/episode';
@@ -943,6 +944,38 @@ function AppInner() {
         }
         setActiveShotScores(nextShotScores);
         stageRef.current?.setLineupScoreOverrides(nextShotScores);
+
+        // Single-Faction Isolation (show all 3 side-by-side ONLY on lineup; isolate active AI board otherwise)
+        const rawFactionCandidate =
+          (shot.focus && shot.focus !== 'all' && shot.focus !== 'split' ? shot.focus : null) ??
+          (shot.activeOffice && shot.activeOffice !== 'all' && shot.activeOffice !== 'split'
+            ? shot.activeOffice
+            : null) ??
+          (shot.speaker && shot.speaker.toLowerCase() !== 'narrator'
+            ? shot.speaker.toLowerCase()
+            : null);
+        const matchedFactionId =
+          rawFactionCandidate &&
+          episode.models.some((m) => m.id.toLowerCase() === rawFactionCandidate.toLowerCase())
+            ? episode.models.find((m) => m.id.toLowerCase() === rawFactionCandidate.toLowerCase())!.id
+            : null;
+        stageRef.current?.setIsolatedFaction(matchedFactionId, shot.mode === 'lineup');
+        stageRef.current?.setRegionStates(shot.regionStates ?? null);
+        const resolvedClashDomain = inferClashDomain(shot);
+        stageRef.current?.setClashBattle(shot.clash ?? null, resolvedClashDomain);
+        const shotDurationSec =
+          shot.tStart !== undefined && shot.tEnd !== undefined && shot.tEnd > shot.tStart
+            ? shot.tEnd - shot.tStart
+            : (shot.durationMs ?? 4500) / 1000;
+        if (shot.mode === 'map') {
+          stageRef.current?.triggerShotCameraSwoop({
+            durationSec: shotDurationSec,
+            droneView: shot.clash?.droneView,
+          });
+        }
+        if (shot.regionStates && Object.keys(shot.regionStates).length > 0) {
+          stageRef.current?.triggerMicroShake(0.65);
+        }
         if (sfxReady) {
           if (shot.yearDial) {
             playUiSfx('riser');
@@ -1450,6 +1483,7 @@ function AppInner() {
         ) {
           slamStampSfxShotIdxRef.current = activeIdx;
           playUiSfx('stamp');
+          stageRef.current?.triggerMicroShake(0.85);
         }
         if (plan?.showChatBubble && activeWin.shot.chatBubble) {
           const replyThreshold =
@@ -1470,6 +1504,7 @@ function AppInner() {
           if (elapsedSec >= 0.22 && chanceLandSfxShotIdxRef.current !== activeIdx) {
             chanceLandSfxShotIdxRef.current = activeIdx;
             playUiSfx('stamp');
+            stageRef.current?.triggerMicroShake(0.9);
           }
         }
         if (plan?.showOdometer && activeWin.shot.odometer && prog >= 0.06 && prog <= 0.78) {
@@ -1483,18 +1518,22 @@ function AppInner() {
           if (prog >= 0.12 && (cb.stepMask & 1) === 0) {
             cb.stepMask |= 1;
             playUiSfx('distant_boom');
+            stageRef.current?.triggerMicroShake(1.0);
           }
           if (prog >= 0.34 && (cb.stepMask & 2) === 0) {
             cb.stepMask |= 2;
             playUiSfx('distant_boom');
+            stageRef.current?.triggerMicroShake(1.0);
           }
           if (prog >= 0.58 && (cb.stepMask & 4) === 0) {
             cb.stepMask |= 4;
             playUiSfx('distant_boom');
+            stageRef.current?.triggerMicroShake(1.0);
           }
           if (prog >= 0.78 && (cb.stepMask & 8) === 0) {
             cb.stepMask |= 8;
             playUiSfx('distant_boom');
+            stageRef.current?.triggerMicroShake(1.0);
           }
         }
         if (plan?.showDeskIntro && activeWin.shot.deskIntro?.enabled) {
@@ -1565,7 +1604,7 @@ function AppInner() {
       }
       syncShotProgressDom(prog, elapsedSec, span, true);
       stageRef.current?.setEraProgress(prog);
-      stageRef.current?.setShotProgress(prog);
+      stageRef.current?.setShotClock(prog, elapsedSec, span);
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -1911,6 +1950,9 @@ function AppInner() {
       setEraIndex(0);
       setStageMode('map');
       setFocus('all');
+      stageRef.current?.setIsolatedFaction(null, false);
+      stageRef.current?.setRegionStates(null);
+      stageRef.current?.setClashBattle(null, 'land');
       setWorldPresetId(nextEpisode.worldConfig?.id ?? 'episode_custom');
       const resolvedRegion = resolveRegionConfig(nextEpisode.regionId);
       setActiveRegionId(resolvedRegion.id);
@@ -1943,6 +1985,9 @@ function AppInner() {
       setActiveBloodline(null);
       setActiveRankBadge(null);
       setActiveAtmosphere(null);
+      stageRef.current?.setIsolatedFaction(null, false);
+      stageRef.current?.setRegionStates(null);
+      stageRef.current?.setClashBattle(null, 'land');
       soundRef.current?.stopVoiceover();
       if (masterAudioRef.current) {
         masterAudioRef.current.pause();
